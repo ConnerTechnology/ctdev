@@ -37,6 +37,9 @@ When a convention has no code to hang a comment on, it goes here, not in a new f
 - Installers and every `sysutil` shell-out take `ctx` first, so Ctrl-C cancels in-flight work.
   Build `sysutil.Opts` with `execOpts`, run privileged commands through `sysutil.SudoRun`
   (never `sudo` in an argv) and change packages through `sysutil.APTGet`. Their doc comments say why.
+- `ctdev update` shows an update for every component, including one that updates itself. Never
+  leave a component out because of its own updater: a cask goes in `managedCasks`, and one installed
+  outside a package manager gets a scanner (`ctdev/cmd/update_scan.go`).
 
 ## Sessions
 
