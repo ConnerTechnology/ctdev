@@ -14,8 +14,8 @@ import (
 // Herdr's desktop app (github.com/herdrdev/herdr-app) is a window for
 // terminals and coding agents. Its terminals run in herdr-core, a separate
 // program from the `herdr` component, which the app's installer sets up and
-// the app keeps current. Every install updates itself, so it gets no
-// `ctdev update` scanner.
+// the app keeps current. ctdev update offers the macOS cask through brew.
+// The Linux app updates itself and has no separate update scanner.
 const (
 	// The cask is Apple Silicon only and marked auto_updates.
 	herdrDesktopCask       = "herdr-app"

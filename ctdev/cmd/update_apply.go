@@ -177,7 +177,7 @@ func runtimeUpdateStep(item checklist.UpdateItem) (updateStep, bool) {
 	return updateStep{}, false
 }
 
-// cliUpdateStep builds the step for a CLI-tool update (helm/kubectl/terraform/ctops/t3code/orca).
+// cliUpdateStep builds the step for a CLI-tool update (helm/kubectl/terraform/ctops).
 func cliUpdateStep(item checklist.UpdateItem) (updateStep, bool) {
 	name := fmt.Sprintf("%s %s → %s", item.Name, item.CurrentVer, item.NewVer)
 	switch item.Name {
@@ -208,22 +208,6 @@ func cliUpdateStep(item checklist.UpdateItem) (updateStep, bool) {
 				return nil
 			}
 			return updateTerraform(ctx, o, item.NewVer)
-		}}, true
-	case "t3code":
-		return updateStep{name: name, run: func(ctx context.Context, o sysutil.Opts) error {
-			if o.DryRun {
-				fmt.Fprintf(o.Stdout, "  [dry-run] t3 update --yes %s\n", item.NewVer)
-				return nil
-			}
-			return component.T3CodeUpdate(ctx, o, item.NewVer)
-		}}, true
-	case "t3code-desktop":
-		return updateStep{name: name, run: func(ctx context.Context, o sysutil.Opts) error {
-			return component.T3CodeDesktopUpdate(ctx, o, item.NewVer)
-		}}, true
-	case "orca":
-		return updateStep{name: name, run: func(ctx context.Context, o sysutil.Opts) error {
-			return component.OrcaUpdate(ctx, o, item.NewVer)
 		}}, true
 	}
 	return updateStep{}, false

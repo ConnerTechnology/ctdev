@@ -416,3 +416,11 @@ func TestShouldRefreshKeys(t *testing.T) {
 		})
 	}
 }
+
+func TestManagedCasksComponentsExist(t *testing.T) {
+	for cask, name := range managedCasks {
+		if component.FindByName(name) == nil {
+			t.Errorf("managed cask %q refers to unknown component %q", cask, name)
+		}
+	}
+}

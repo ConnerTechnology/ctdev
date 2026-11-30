@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -25,9 +24,9 @@ import (
 // a package manager installed (APT, Homebrew, Flatpak, npm and bun globals) on
 // its own. A component that bypasses one, such as a downloaded .deb, an upstream
 // install.sh or a release tarball, is invisible to those scans and needs its own
-// scanner here unless the software updates itself (a cask marked auto_updates
-// needs none). A scanner compares the installed version with the vendor's latest
-// stable release (sysutil.GitHubLatestVersion for GitHub) and returns a
+// scanner here. Every cask a component installs goes in managedCasks, including
+// self-updating ones. A scanner compares the installed version with the vendor's
+// latest stable release (sysutil.GitHubLatestVersion for GitHub) and returns a
 // checklist.UpdateItem with Source "cli" when it is behind; add the item's name
 // to cliUpdateStep in update_apply.go, which prefers the tool's own updater and
 // otherwise re-runs the install. updateNeedsRoot in update.go assumes a "cli"
@@ -53,8 +52,6 @@ func scanAll(ctx context.Context) ([]checklist.UpdateItem, error) {
 		{"kubectl", scanKubectl},
 		{"terraform", scanTerraform},
 		{"ctops", scanCTops},
-		{"t3code", scanT3Code},
-		{"orca", scanOrca},
 	}
 
 	for _, r := range gitRepos() {
@@ -291,8 +288,9 @@ func scanBrew(ctx context.Context) ([]checklist.UpdateItem, error) {
 	return parseBrewOutdatedJSON(out)
 }
 
-// managedCasks maps brew cask names to ctdev component names.
-// Only installed components are shown in update output.
+// managedCasks maps every cask a component installs to its component name,
+// including self-updating casks: --greedy reports them, but only mapped casks
+// can pass through the update filter.
 var managedCasks = map[string]string{
 	"1password":                     "1password",
 	"cleanmymac":                    "cleanmymac",
@@ -300,10 +298,13 @@ var managedCasks = map[string]string{
 	"dbeaver-community":             "dbeaver",
 	"docker":                        "docker",
 	"google-chrome":                 "chrome",
+	"herdr-app":                     "herdr-desktop",
 	"linear-linear":                 "linear",
 	"logi-options+":                 "logi-options",
+	"paper-design":                  "paper",
 	"slack":                         "slack",
 	"tailscale":                     "tailscale",
+	"tradingview":                   "tradingview",
 	"visual-studio-code":            "vscode",
 	"font-fira-code-nerd-font":      "fonts",
 	"font-jetbrains-mono-nerd-font": "fonts",
@@ -764,54 +765,4 @@ func scanCTops(ctx context.Context) ([]checklist.UpdateItem, error) {
 		return nil, nil
 	}
 	return []checklist.UpdateItem{{Name: "ctops", Source: "cli", CurrentVer: current, NewVer: latest}}, nil
-}
-
-// scanT3Code offers the T3 Code CLI, and the Linux desktop .deb, when either is
-// behind the latest stable release. Both install outside a package manager's
-// upgrade path; the macOS desktop app updates itself, so it isn't scanned.
-func scanT3Code(ctx context.Context) ([]checklist.UpdateItem, error) {
-	cli := component.T3CodeVersion(ctx)
-	desktop := ""
-	if runtime.GOOS == "linux" {
-		desktop = component.T3CodeDesktopVersion(ctx)
-	}
-	if cli == "" && desktop == "" {
-		return nil, nil
-	}
-	latest, err := sysutil.GitHubLatestVersion(ctx, component.T3CodeRepo)
-	if err != nil {
-		return nil, fmt.Errorf("check latest T3 Code: %w", err)
-	}
-	return t3codeUpdateItems(cli, desktop, latest), nil
-}
-
-func t3codeUpdateItems(cli, desktop, latest string) []checklist.UpdateItem {
-	var items []checklist.UpdateItem
-	if cli != "" && versionNewer(latest, cli) {
-		items = append(items, checklist.UpdateItem{Name: "t3code", Source: "cli", CurrentVer: cli, NewVer: latest})
-	}
-	if desktop != "" && versionNewer(latest, desktop) {
-		items = append(items, checklist.UpdateItem{Name: "t3code-desktop", Source: "cli", CurrentVer: desktop, NewVer: latest})
-	}
-	return items
-}
-
-// scanOrca offers the Orca .deb on Linux when it is behind the latest release.
-// The macOS cask updates itself, so it isn't scanned.
-func scanOrca(ctx context.Context) ([]checklist.UpdateItem, error) {
-	if runtime.GOOS != "linux" {
-		return nil, nil
-	}
-	current := component.OrcaVersion(ctx)
-	if current == "" {
-		return nil, nil
-	}
-	latest, err := sysutil.GitHubLatestVersion(ctx, component.OrcaRepo)
-	if err != nil {
-		return nil, fmt.Errorf("check latest Orca: %w", err)
-	}
-	if !versionNewer(latest, current) {
-		return nil, nil
-	}
-	return []checklist.UpdateItem{{Name: "orca", Source: "cli", CurrentVer: current, NewVer: latest}}, nil
 }
