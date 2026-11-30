@@ -9,11 +9,11 @@ import (
 )
 
 // Paper (https://paper.design) ships its desktop app through ToDesktop. On
-// macOS the paper-design cask is Apple Silicon only and updates itself. On
-// Linux, ToDesktop serves a signed APT repository, and the package's postinst
-// rewrites /etc/apt/sources.list.d/paper-desktop.sources from the vendor's
-// copy, so ctdev writes the same file and apt sees one repository whichever
-// wrote it last. The vendor's copy carries the same key inline, so once the
+// macOS the paper-design cask is Apple Silicon only; ctdev update offers it
+// through brew. On Linux, ToDesktop serves a signed APT repository, and the
+// package's postinst rewrites /etc/apt/sources.list.d/paper-desktop.sources
+// from the vendor's copy, so ctdev writes the same file and apt sees one
+// repository whichever wrote it last. The vendor's copy carries the same key inline, so once the
 // package is in, ctdev's keyring goes unused; uninstall removes it anyway.
 // apt upgrade keeps the app current, so it needs no update scanner.
 const (
