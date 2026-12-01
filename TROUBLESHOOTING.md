@@ -2,10 +2,16 @@
 
 ## ctdev not found
 
+ctdev installs to `~/.local/bin`, and `install.sh` puts that on `PATH` with one line, marked
+`# added by ctdev install.sh`, in `~/.zshenv` for zsh or the login profile for bash. The terminal
+that ran the installer doesn't have it yet: run `export PATH="$HOME/.local/bin:$PATH"` there, or
+open a new one. Re-running the installer adds the line if it is missing:
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ConnerTechnology/ctdev/main/install.sh | bash
-export PATH="$HOME/.local/bin:$PATH"
 ```
+
+On Linux with bash, `~/.profile` is read at login, so log out and back in once.
 
 **Not found over ssh, but found when logged in:** ctdev installs to `~/.local/bin`, which a
 login shell puts on `PATH` and a one-off `ssh host command` does not. Run it through a login

@@ -16,6 +16,9 @@ exit 0
 SYSTEMCTL
 chmod +x "$fixture/bin/systemctl"
 export PATH="$fixture/bin:$PATH"
+# shellcheck disable=SC2016 # the line install.sh writes, unexpanded
+path_line='export PATH="$HOME/.local/bin:$PATH" # added by ctdev install.sh'
+unset ZDOTDIR
 for layout in default custom; do
     # Redirect the uninstaller's host paths into the fixture.
     export HOME="$fixture/$layout"
@@ -34,7 +37,12 @@ for layout in default custom; do
         ln -s ../ctdev-backup.timer "$units/timers.target.wants/ctdev-backup.timer"
         echo 'synthetic fixture' > "$config/ctdev/backup/example"
     done
+    # install.sh's PATH line: removed, leaving the rest of the file, or the file
+    # when nothing else is in it.
+    printf 'export EXAMPLE=1\n%s\n' "$path_line" > "$HOME/.zshenv"
+    printf '%s\n' "$path_line" > "$HOME/.profile"
     bash "$repo/uninstall.sh" >/dev/null
+    [[ $(cat "$HOME/.zshenv") == 'export EXAMPLE=1' && ! -e "$HOME/.profile" ]]
     for config in "${roots[@]}"; do
         units="$config/systemd/user"
         [[ ! -e "$config/ctdev/config.yaml" && -f "$config/ctdev/backup/example" ]]

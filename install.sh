@@ -50,8 +50,9 @@ usage() {
 Usage: install.sh [--doctor [doctor options]]
 
 Installs the ctdev binary. With no arguments it installs the latest release
-to ~/.local/bin. If the binary already there matches that release's checksum,
-it exits without downloading it again.
+to ~/.local/bin, and if that is not on PATH, adds one line to your shell's
+startup file that puts it there. If the binary already there matches that
+release's checksum, it doesn't download it again.
 
 Options:
   --doctor [args]    Don't install. Download ctdev to a temporary directory,
@@ -204,6 +205,52 @@ else
     fi
 fi
 
+# A new Mac's zsh has no startup file that puts ~/.local/bin on PATH, and
+# Ubuntu's ~/.profile adds it only at the next login, so a fresh install left
+# `ctdev` not found in a new terminal. This adds one line, marked so a re-run
+# sees it and uninstall.sh removes it, to the startup file of the user's login
+# shell: ~/.zshenv for zsh (every zsh reads it, and the zsh component replaces
+# ~/.zshrc), the login profile for bash. Only for the default INSTALL_DIR: a
+# custom one is the caller's to put on PATH. Runs on both exits, so re-running
+# the installer fixes an install that predates it.
+PATH_MARKER="# added by ctdev install.sh"
+ensure_on_path() {
+    if [[ ":$PATH:" == *":$INSTALL_DIR:"* ]]; then
+        success "Ready! Run 'ctdev --help' to get started."
+        echo
+        return
+    fi
+    local profile="" f
+    if [[ "$INSTALL_DIR" == "$HOME/.local/bin" ]]; then
+        local shell="${SHELL:-}"
+        case "${shell##*/}" in
+            zsh) profile="${ZDOTDIR:-$HOME}/.zshenv" ;;
+            bash)
+                # bash reads the first of these that exists.
+                profile="$HOME/.profile"
+                for f in "$HOME/.bash_login" "$HOME/.bash_profile"; do
+                    if [[ -f "$f" ]]; then profile="$f"; fi
+                done
+                ;;
+        esac
+    fi
+    if [[ -z "$profile" ]]; then
+        warn "$INSTALL_DIR is not in your PATH. Add it in your shell's startup file."
+    elif grep -qF "$PATH_MARKER" "$profile" 2>/dev/null; then
+        info "$profile already puts $INSTALL_DIR on PATH"
+    else
+        if [[ -s "$profile" && -n "$(tail -c1 "$profile")" ]]; then
+            echo >> "$profile"
+        fi
+        echo "export PATH=\"\$HOME/.local/bin:\$PATH\" $PATH_MARKER" >> "$profile"
+        success "Added $INSTALL_DIR to PATH in $profile"
+    fi
+    echo
+    echo "  To use ctdev in this terminal now, run:"
+    echo "    export PATH=\"$INSTALL_DIR:\$PATH\""
+    echo
+}
+
 # Already there? A boot script runs this on every boot, and re-downloading a
 # binary it already has is wasted time and one more way to fail. "There" means
 # the file hashes to the release's checksum, not that it claims the version:
@@ -214,6 +261,7 @@ if [[ $EPHEMERAL -eq 0 ]] && [[ -n "$expected" ]] && [[ -f "$INSTALL_DIR/ctdev" 
     current=$("${hash_cmd[@]}" < "$INSTALL_DIR/ctdev" | awk '{print $1}')
     if [[ "$current" == "$expected" ]]; then
         success "ctdev ${VERSION} is already installed at $INSTALL_DIR/ctdev"
+        ensure_on_path
         exit 0
     fi
 fi
@@ -265,20 +313,4 @@ trap - EXIT
 RUN_DIR=""
 
 success "ctdev ${VERSION} installed to $INSTALL_DIR/ctdev"
-
-# Check PATH
-if [[ ":$PATH:" != *":$INSTALL_DIR:"* ]]; then
-    warn "$INSTALL_DIR is not in your PATH"
-    echo
-    echo "  Add this to your shell profile (~/.bashrc or ~/.zshrc):"
-    echo "    export PATH=\"\$HOME/.local/bin:\$PATH\""
-    echo
-fi
-
-# Verify
-if command -v ctdev >/dev/null 2>&1; then
-    success "Ready! Run 'ctdev --help' to get started."
-else
-    success "Installed! Restart your terminal, then run 'ctdev --help'."
-fi
-echo
+ensure_on_path
