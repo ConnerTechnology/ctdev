@@ -88,6 +88,9 @@ func runInstall(cmd *cobra.Command, args []string) error {
 	}
 
 	ctx := cmdContext(cmd)
+	if err := ensureMacOSPrerequisites(ctx); err != nil {
+		return err
+	}
 	if err := ensureSudoForInstall(ctx, resolved, flagForce); err != nil {
 		return err
 	}
