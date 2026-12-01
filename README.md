@@ -16,6 +16,7 @@ Technology.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ConnerTechnology/ctdev/main/install.sh | bash
+export PATH="$HOME/.local/bin:$PATH"   # this terminal only: new ones already have it
 ctdev install                    # pick the components this machine should have
 ctdev configure                  # walk through the system settings
 ```

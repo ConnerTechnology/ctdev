@@ -4,7 +4,8 @@ set -euo pipefail
 # Uninstall ctdev
 # Usage: ./uninstall.sh [--purge]
 #
-# Removes the binary, the scheduled-backup runner and ctdev's own config and state.
+# Removes the binary, the PATH line install.sh added, the scheduled-backup runner and
+# ctdev's own config and state.
 # It keeps ~/.config/ctdev/backup, which holds this computer's backup destinations and
 # its key to them: without it this computer can't open its backups. --purge removes it too.
 
@@ -86,6 +87,23 @@ for dir in "${INSTALL_DIR:-}" "$HOME/.local/bin" "/usr/local/bin"; do
             rm -f "$loc"
         else
             sudo rm -f "$loc" 2>/dev/null || warn "Could not remove $loc — run: sudo rm $loc"
+        fi
+        removed=true
+    fi
+done
+
+# The PATH line install.sh adds, found by its marker, in every file it can choose. A file
+# with nothing else in it goes too: install.sh created it.
+marker="# added by ctdev install.sh"
+for profile in "${ZDOTDIR:-$HOME}/.zshenv" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+    if [[ -f "$profile" ]] && grep -qF "$marker" "$profile"; then
+        info "Removing ctdev's PATH line from $profile..."
+        kept=$(grep -vF "$marker" "$profile" || true)
+        if [[ -n "$kept" ]]; then
+            # Write through the file, so its permissions and any symlink to it survive.
+            printf '%s\n' "$kept" > "$profile"
+        else
+            rm -f "$profile"
         fi
         removed=true
     fi
