@@ -44,7 +44,17 @@ var rootCmd = &cobra.Command{
 	// once. Cobra still prints usage for genuine arg/flag parse errors.
 	SilenceUsage:      true,
 	SilenceErrors:     true,
-	PersistentPreRunE: guardWindows,
+	PersistentPreRunE: preRun,
+}
+
+func preRun(cmd *cobra.Command, args []string) error {
+	if err := guardWindows(cmd, args); err != nil {
+		return err
+	}
+	// Every command that runs brew (install, uninstall, update) needs it on
+	// PATH, and a new Mac's shell doesn't put it there.
+	sysutil.PutBrewOnPath()
+	return nil
 }
 
 // windowsCommands are the only commands that run on Windows. ctdev manages

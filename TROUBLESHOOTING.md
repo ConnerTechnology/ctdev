@@ -56,9 +56,13 @@ Or manually: `rm ~/.local/bin/ctdev`
 
 ## macOS
 
-**Xcode popup:** Run `xcode-select --install` manually and wait for it to complete.
+**Homebrew and the Command Line Tools:** `ctdev install` puts both in place before it installs
+anything, and finds `brew` in `/opt/homebrew/bin` or `/usr/local/bin` when it is not on `PATH`.
+When Homebrew can't install the tools itself, ctdev opens Apple's dialog and waits: click Install
+and it carries on. With `--batch` it stops instead; run `xcode-select --install`, then run it again.
 
-**Homebrew not found:** Add to shell profile:
+**`brew` not found in your own shell:** `ctdev install zsh` adds Homebrew to `PATH`, or add to
+`~/.zprofile`:
 ```bash
 eval "$(/opt/homebrew/bin/brew shellenv)"  # Apple Silicon
 eval "$(/usr/local/bin/brew shellenv)"     # Intel
