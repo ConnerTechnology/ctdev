@@ -129,7 +129,7 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 //   - among the runtimes only go is privileged (replaces /usr/local/go);
 //     bun, rbenv and pyenv all stay inside $HOME.
 //   - the cli tools resolve their destination at run time via `which` and fall
-//     back to /usr/local/bin, so assume root. The exception is ctops,
+//     back to /usr/local/bin, so assume root. The exception is ctcloud,
 //     which stays in ~/.local/bin.
 //   - docker stacks can rebuild through `sudo docker compose`.
 //   - the ctdev self-update replaces the binary where it lives, so it needs
@@ -142,8 +142,8 @@ func updateNeedsRoot(items []checklist.UpdateItem) bool {
 		case "apt", "brew-cask", "docker":
 			return true
 		case "cli":
-			// ctops stays inside $HOME; the rest install system-wide.
-			if item.Name != "ctops" {
+			// ctcloud stays inside $HOME; the rest install system-wide.
+			if item.Name != "ctcloud" {
 				return true
 			}
 		case "ctdev":

@@ -51,7 +51,7 @@ func scanAll(ctx context.Context) ([]checklist.UpdateItem, error) {
 		{"helm", scanHelm},
 		{"kubectl", scanKubectl},
 		{"terraform", scanTerraform},
-		{"ctops", scanCTops},
+		{"ctcloud", scanCTCloud},
 	}
 
 	for _, r := range gitRepos() {
@@ -747,22 +747,22 @@ func scanTerraform(ctx context.Context) ([]checklist.UpdateItem, error) {
 	}}, nil
 }
 
-// scanCTops uses gh for the private release repo, sharing tag selection with
+// scanCTCloud uses gh for the private release repo, sharing tag selection with
 // install so the checklist offers the same stable channel on Linux and macOS.
-func scanCTops(ctx context.Context) ([]checklist.UpdateItem, error) {
+func scanCTCloud(ctx context.Context) ([]checklist.UpdateItem, error) {
 	// A stalled gh must not hold up the whole scan; ctdev's HTTP checks give up after a minute too.
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	current := component.CTopsVersion(ctx)
+	current := component.CTCloudVersion(ctx)
 	if current == "" {
 		return nil, nil
 	}
-	latest, err := component.CTopsLatestVersion(ctx)
+	latest, err := component.CTCloudLatestVersion(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("check latest ctops: %w", err)
+		return nil, fmt.Errorf("check latest ctcloud: %w", err)
 	}
 	if !versionNewer(latest, current) {
 		return nil, nil
 	}
-	return []checklist.UpdateItem{{Name: "ctops", Source: "cli", CurrentVer: current, NewVer: latest}}, nil
+	return []checklist.UpdateItem{{Name: "ctcloud", Source: "cli", CurrentVer: current, NewVer: latest}}, nil
 }
