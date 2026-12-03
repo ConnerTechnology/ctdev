@@ -775,4 +775,23 @@ var Registry = []Setting{
 		},
 		HardwareFn: gatePiholeHostResolver,
 	},
+
+	// ── Docker ───────────────────────────────────────────────────────────
+
+	{
+		Name:     "Keep forwarding for other bridges",
+		Slug:     "docker",
+		Category: "Docker",
+		Description: "Stops Docker setting the firewall's FORWARD policy to drop, which cuts " +
+			"Incus containers and VMs off the network after a reboot (ip-forward-no-drop " +
+			"in /etc/docker/daemon.json; other keys there are kept). It also removes that " +
+			"drop's protection for Docker's own networks, so --batch applies it only where " +
+			"Incus is installed. Takes effect after the next reboot.",
+		Control:     ControlToggle,
+		Default:     "enabled",
+		DetectFunc:  detectDockerKeepForwarding,
+		ApplyFunc:   applyDockerKeepForwarding,
+		NotNeededFn: dockerForwardNotNeeded,
+		HardwareFn:  gateDockerDaemon,
+	},
 }
