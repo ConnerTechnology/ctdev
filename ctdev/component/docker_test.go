@@ -56,13 +56,15 @@ func serveKey(t *testing.T, body []byte) string {
 	return srv.URL
 }
 
-// dockerAddKeyFails runs dockerAddKey against a served body and checks the
-// install stops before anything reaches the keyring path.
+// dockerAddKeyFails runs addPinnedAPTKey for Docker's key against a served
+// body and checks the install stops before anything reaches the keyring path.
 func dockerAddKeyFails(t *testing.T, body []byte) error {
 	t.Helper()
 	keyring := filepath.Join(t.TempDir(), "docker.asc")
 	var out bytes.Buffer
-	err := dockerAddKey(context.Background(), sysutil.Opts{Stdout: &out}, serveKey(t, body), keyring)
+	k := dockerKey(serveKey(t, body))
+	k.Keyring = keyring
+	err := addPinnedAPTKey(context.Background(), sysutil.Opts{Stdout: &out}, k)
 	if err == nil || !strings.Contains(err.Error(), "not Docker's signing key") {
 		t.Fatalf("expected the docker key check to fail, got %v", err)
 	}

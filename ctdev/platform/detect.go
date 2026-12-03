@@ -72,8 +72,15 @@ func detectDistro() (id, version, codename string) {
 	if err != nil {
 		return "", "", ""
 	}
+	return parseOSRelease(string(data))
+}
+
+// parseOSRelease reads os-release's ID, VERSION_ID and codename. The codename
+// is UBUNTU_CODENAME when set, so an Ubuntu derivative (Linux Mint 22 reports
+// VERSION_CODENAME=zena) gets the Ubuntu release its packages are built for.
+func parseOSRelease(data string) (id, version, codename string) {
 	var versionCodename string
-	for _, line := range strings.Split(string(data), "\n") {
+	for _, line := range strings.Split(data, "\n") {
 		if strings.HasPrefix(line, "ID=") {
 			id = strings.Trim(strings.TrimPrefix(line, "ID="), "\"")
 		}
