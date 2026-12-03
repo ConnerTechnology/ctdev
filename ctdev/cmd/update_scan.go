@@ -297,6 +297,7 @@ var managedCasks = map[string]string{
 	"claude":                        "claude-desktop",
 	"dbeaver-community":             "dbeaver",
 	"docker":                        "docker",
+	"gcloud-cli":                    "gcloud",
 	"google-chrome":                 "chrome",
 	"herdr-app":                     "herdr-desktop",
 	"linear-linear":                 "linear",
