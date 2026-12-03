@@ -98,11 +98,14 @@ func incusInstall(ctx context.Context, opts ExecOpts) error {
 	if err := sysutil.APTUpdate(ctx, o); err != nil {
 		return err
 	}
-	return sysutil.InstallPackage(ctx, o, "incus")
+	// btrfs-progs: Zabbly's incus only suggests it, and a btrfs storage pool
+	// (the one that enforces a root disk's quota) needs mkfs.btrfs.
+	return sysutil.InstallPackage(ctx, o, "incus", "btrfs-progs")
 }
 
 // incusUninstall removes the packages and the repository. apt-get remove keeps
-// /var/lib/incus, so instances and images survive a reinstall.
+// /var/lib/incus, so instances and images survive a reinstall. btrfs-progs
+// stays: other filesystems may need it.
 func incusUninstall(ctx context.Context, opts ExecOpts) error {
 	p := platform.Detect()
 	o := execOpts(opts)
