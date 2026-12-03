@@ -95,6 +95,48 @@ func deployOrDryRun(o sysutil.Opts, srcEmbed, dst string) error {
 	return sysutil.DeployFileFromFS(Configs, srcEmbed, dst)
 }
 
+// pinnedAPTKey is a vendor's apt signing key, trusted by fingerprint rather
+// than by where it was downloaded from.
+type pinnedAPTKey struct {
+	Vendor      string // names the vendor when a served key isn't the pinned one
+	URL         string
+	Fingerprint string // 40 hex digits, no spaces
+	Keyring     string // under /etc/apt/keyrings, named by the source's Signed-By
+}
+
+// addPinnedAPTKey downloads k and installs it only if it is the key the vendor
+// signs its packages with. What gets installed is gpg's re-export of that one
+// public key, never the downloaded bytes, so nothing else a tampered download
+// carried can reach the keyring. It goes in ASCII-armored: apt reads an
+// armored .asc named by signed-by.
+func addPinnedAPTKey(ctx context.Context, o sysutil.Opts, k pinnedAPTKey) error {
+	if o.DryRun {
+		fmt.Fprintf(o.Stdout, "[dry-run] download %s, check fingerprint %s → %s\n", k.URL, k.Fingerprint, k.Keyring)
+		return nil
+	}
+	if err := sysutil.EnsureGPG(ctx, o); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp("", "apt-key-*.asc")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	tmp.Close()
+
+	if err := sysutil.DownloadFile(ctx, k.URL, tmp.Name()); err != nil {
+		return fmt.Errorf("download %s apt key: %w", k.Vendor, err)
+	}
+	key, err := verifiedPublicKey(ctx, tmp.Name(), k.Fingerprint)
+	if err != nil {
+		return fmt.Errorf("%s apt key from %s is not %s's signing key, not installing: %w", k.Vendor, k.URL, k.Vendor, err)
+	}
+	if err := sysutil.SudoRun(ctx, o, "install", "-m", "0755", "-d", filepath.Dir(k.Keyring)); err != nil {
+		return fmt.Errorf("create %s: %w", filepath.Dir(k.Keyring), err)
+	}
+	return sysutil.SudoWriteFileMode(ctx, o, string(key), k.Keyring, "0644")
+}
+
 // verifiedPublicKey returns the armored public key in keyPath, provided the
 // file holds exactly one OpenPGP primary key, its fingerprint is want (40 hex
 // digits, no spaces) and nothing in it is secret key material. Exactly one,

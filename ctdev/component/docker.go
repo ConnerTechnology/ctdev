@@ -45,6 +45,11 @@ const (
 `
 )
 
+// dockerKey is Docker's apt signing key as served from keyURL.
+func dockerKey(keyURL string) pinnedAPTKey {
+	return pinnedAPTKey{Vendor: "Docker", URL: keyURL, Fingerprint: dockerKeyFingerprint, Keyring: dockerKeyring}
+}
+
 // dockerRunning reports whether the docker service is up.
 func dockerRunning(ctx context.Context) bool {
 	return exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "docker.service").Run() == nil
@@ -77,10 +82,7 @@ func dockerInstall(ctx context.Context, opts ExecOpts) error {
 
 		keyURL := fmt.Sprintf("https://download.docker.com/linux/%s/gpg", distroBase)
 
-		if err := sysutil.SudoRun(ctx, o, "install", "-m", "0755", "-d", "/etc/apt/keyrings"); err != nil {
-			return fmt.Errorf("create keyrings dir: %w", err)
-		}
-		if err := dockerAddKey(ctx, o, keyURL, dockerKeyring); err != nil {
+		if err := addPinnedAPTKey(ctx, o, dockerKey(keyURL)); err != nil {
 			return err
 		}
 
@@ -125,36 +127,6 @@ func dockerInstall(ctx context.Context, opts ExecOpts) error {
 	default:
 		return unsupportedPMError("docker", p.PackageManager)
 	}
-}
-
-// dockerAddKey downloads Docker's apt key and installs it only if it is the key
-// Docker signs its packages with. What gets installed is gpg's re-export of
-// that one public key, never the downloaded bytes, so nothing else a tampered
-// download carried can reach the keyring. It goes in ASCII-armored, as Docker's
-// own install steps put it: apt reads an armored .asc named by signed-by.
-func dockerAddKey(ctx context.Context, o sysutil.Opts, keyURL, keyring string) error {
-	if o.DryRun {
-		fmt.Fprintf(o.Stdout, "[dry-run] download %s, check fingerprint %s → %s\n", keyURL, dockerKeyFingerprint, keyring)
-		return nil
-	}
-	if err := sysutil.EnsureGPG(ctx, o); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp("", "docker-key-*.asc")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	tmp.Close()
-
-	if err := sysutil.DownloadFile(ctx, keyURL, tmp.Name()); err != nil {
-		return fmt.Errorf("download docker apt key: %w", err)
-	}
-	key, err := verifiedPublicKey(ctx, tmp.Name(), dockerKeyFingerprint)
-	if err != nil {
-		return fmt.Errorf("docker apt key from %s is not Docker's signing key, not installing: %w", keyURL, err)
-	}
-	return sysutil.SudoWriteFileMode(ctx, o, string(key), keyring, "0644")
 }
 
 // dockerWriteDaemonConfig writes the log-rotation daemon.json when there is
