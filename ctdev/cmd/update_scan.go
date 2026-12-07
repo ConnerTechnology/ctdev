@@ -52,6 +52,7 @@ func scanAll(ctx context.Context) ([]checklist.UpdateItem, error) {
 		{"kubectl", scanKubectl},
 		{"terraform", scanTerraform},
 		{"ctops", scanCTops},
+		{"tlaplus", scanTLAPlus},
 	}
 
 	for _, r := range gitRepos() {
@@ -305,6 +306,7 @@ var managedCasks = map[string]string{
 	"paper-design":                  "paper",
 	"slack":                         "slack",
 	"tailscale":                     "tailscale",
+	"temurin":                       "java",
 	"tradingview":                   "tradingview",
 	"visual-studio-code":            "vscode",
 	"font-fira-code-nerd-font":      "fonts",
@@ -766,4 +768,18 @@ func scanCTops(ctx context.Context) ([]checklist.UpdateItem, error) {
 		return nil, nil
 	}
 	return []checklist.UpdateItem{{Name: "ctops", Source: "cli", CurrentVer: current, NewVer: latest}}, nil
+}
+
+// scanTLAPlus offers the TLA+ tools when the installed jar is older than the
+// version this ctdev pins. It reads no network: a newer upstream release
+// reaches a machine only through a ctdev release that moves the pin.
+func scanTLAPlus(context.Context) ([]checklist.UpdateItem, error) {
+	return tlaplusUpdate(component.TLAPlusInstalledVersion(), component.TLAPlusVersion), nil
+}
+
+func tlaplusUpdate(installed, pinned string) []checklist.UpdateItem {
+	if installed == "" || !versionNewer(pinned, installed) {
+		return nil
+	}
+	return []checklist.UpdateItem{{Name: "tlaplus", Source: "cli", CurrentVer: installed, NewVer: pinned}}
 }
