@@ -185,6 +185,8 @@ func cliUpdateStep(item checklist.UpdateItem) (updateStep, bool) {
 		return updateStep{name: name, run: func(ctx context.Context, o sysutil.Opts) error {
 			return component.CTopsUpdate(ctx, o, item.NewVer)
 		}}, true
+	case "tlaplus":
+		return updateStep{name: name, run: component.TLAPlusUpdate}, true
 	case "helm":
 		return updateStep{name: name, run: func(ctx context.Context, o sysutil.Opts) error {
 			if o.DryRun {

@@ -142,8 +142,8 @@ func updateNeedsRoot(items []checklist.UpdateItem) bool {
 		case "apt", "brew-cask", "docker":
 			return true
 		case "cli":
-			// ctops stays inside $HOME; the rest install system-wide.
-			if item.Name != "ctops" {
+			// ctops and tlaplus stay inside $HOME; the rest install system-wide.
+			if item.Name != "ctops" && item.Name != "tlaplus" {
 				return true
 			}
 		case "ctdev":
