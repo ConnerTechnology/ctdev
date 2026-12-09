@@ -3,6 +3,7 @@ package cmd
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -17,6 +18,7 @@ import (
 type progressOperation struct {
 	mode  progress.Mode
 	names []string
+	nixos *nixosRun
 }
 
 // msgSender is the subset of *tea.Program that we depend on, letting tests
@@ -26,10 +28,22 @@ type msgSender interface {
 }
 
 func runWithProgress(parent context.Context, op progressOperation) error {
-	if isBatchMode() {
-		return runWithProgressBatch(parent, op)
+	var changes nixosRun
+	op.nixos = &changes
+	batch := isBatchMode()
+	var err error
+	if batch {
+		err = runWithProgressBatch(parent, op)
+	} else {
+		err = runProgressTUI(parent, op)
 	}
+	if rebuildErr := changes.finish(parent, batch); rebuildErr != nil {
+		return errors.Join(err, rebuildErr)
+	}
+	return err
+}
 
+func runProgressTUI(parent context.Context, op progressOperation) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 
@@ -51,6 +65,7 @@ func runWithProgress(parent context.Context, op progressOperation) error {
 	<-workerDone
 	resetTerminal()
 	if err != nil {
+		op.nixos.cancelled = true
 		return err
 	}
 
@@ -59,6 +74,7 @@ func runWithProgress(parent context.Context, op progressOperation) error {
 	// The summary screen already showed the tally; make the exit code match.
 	_, failed, _, notRun := progressModel.Counts()
 	if notRun > 0 {
+		op.nixos.cancelled = true
 		fmt.Printf("Cancelled — %d of %d not run.\n", notRun, len(op.names))
 	}
 	if failed > 0 {
@@ -186,6 +202,7 @@ func runOneComponent(ctx context.Context, send msgSender, op progressOperation, 
 	}
 
 	duration := time.Since(start)
+	op.nixos.record(result)
 
 	switch {
 	case result.Skipped:
@@ -331,6 +348,7 @@ func runWithProgressBatch(ctx context.Context, op progressOperation) error {
 			result = comp.Install(ctx, c, opts)
 		}
 		duration := time.Since(start)
+		op.nixos.record(result)
 
 		if result.Skipped {
 			fmt.Fprintf(os.Stdout, "  %s skipped\n", name)

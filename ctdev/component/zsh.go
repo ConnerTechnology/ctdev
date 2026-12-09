@@ -7,11 +7,26 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"github.com/ConnerTechnology/ctdev/ctdev/platform"
 	"github.com/ConnerTechnology/ctdev/ctdev/sysutil"
 )
 
+func zshInstalled() bool {
+	// Once NixOS activates zsh, the next install can set up Oh My Zsh.
+	// Elsewhere the existing detection also requires the Oh My Zsh setup.
+	if platform.Detect().PackageManager == "nix" {
+		return sysutil.CommandExists("zsh")
+	}
+	_, err := os.Stat(os.ExpandEnv("$HOME/.oh-my-zsh"))
+	return err == nil
+}
+
 func zshInstall(ctx context.Context, opts ExecOpts) error {
 	o := execOpts(opts)
+	nix := platform.Detect().PackageManager == "nix"
+	if nix {
+		fmt.Fprintln(opts.Stdout, "Your login shell is declared in the NixOS module.")
+	}
 
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -23,20 +38,22 @@ func zshInstall(ctx context.Context, opts ExecOpts) error {
 	if opts.Force || !dirExists(omzDir) {
 		fmt.Fprintln(opts.Stdout, "Installing Zsh...")
 
-		if !sysutil.CommandExists("zsh") {
+		if !nix && !sysutil.CommandExists("zsh") {
 			if err := sysutil.InstallPackage(ctx, o, "zsh"); err != nil {
 				return fmt.Errorf("install zsh: %w", err)
 			}
 		}
 
-		zshPath := "/usr/bin/zsh"
-		if which, err := exec.LookPath("zsh"); err == nil {
-			zshPath = which
-		}
-		if sysutil.LoginShell(ctx) != zshPath {
-			if err := sysutil.SetLoginShell(ctx, o, zshPath); err != nil {
-				fmt.Fprintf(opts.Stdout, "warning: zsh is not your login shell (%v)\n", err)
-				fmt.Fprintf(opts.Stdout, "  run: sudo chsh -s %s %s\n", zshPath, os.Getenv("USER"))
+		if !nix {
+			zshPath := "/usr/bin/zsh"
+			if which, err := exec.LookPath("zsh"); err == nil {
+				zshPath = which
+			}
+			if sysutil.LoginShell(ctx) != zshPath {
+				if err := sysutil.SetLoginShell(ctx, o, zshPath); err != nil {
+					fmt.Fprintf(opts.Stdout, "warning: zsh is not your login shell (%v)\n", err)
+					fmt.Fprintf(opts.Stdout, "  run: sudo chsh -s %s %s\n", zshPath, os.Getenv("USER"))
+				}
 			}
 		}
 

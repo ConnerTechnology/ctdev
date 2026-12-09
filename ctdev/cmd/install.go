@@ -98,6 +98,11 @@ func runInstall(cmd *cobra.Command, args []string) error {
 		mode:  progress.ModeInstall,
 		names: resolved,
 	})
+	if platform.Detect().PackageManager == "nix" {
+		// The executor handles home config for activated declarations. Other
+		// components are skipped, so their follow-up wizards don't apply.
+		return installErr
+	}
 	// claude-code's drift review runs whenever it was part of this install, in
 	// every mode: it's how --dry-run shows the diff and --force says where the
 	// backup went, which the progress screen above can't.

@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	comp "github.com/ConnerTechnology/ctdev/ctdev/component"
+	"github.com/ConnerTechnology/ctdev/ctdev/nixos"
 	"github.com/ConnerTechnology/ctdev/ctdev/platform"
 	"github.com/ConnerTechnology/ctdev/ctdev/tui/picker"
 	"github.com/ConnerTechnology/ctdev/ctdev/tui/progress"
@@ -27,6 +28,7 @@ func init() {
 
 func runUninstall(cmd *cobra.Command, args []string) error {
 	var selected []string
+	p := platform.Detect()
 
 	if len(args) > 0 {
 		for _, name := range args {
@@ -34,14 +36,17 @@ func runUninstall(cmd *cobra.Command, args []string) error {
 				return fmt.Errorf("unknown component: %s", name)
 			}
 		}
-		selected = installedOrForced(cmd.OutOrStdout(), args)
+		selected = installedOrForced(cmd.OutOrStdout(), args, p.PackageManager)
 		if len(selected) == 0 {
 			return nil
 		}
 	} else if isBatchMode() {
 		return fmt.Errorf("no components specified (batch mode requires arguments)")
 	} else {
-		installed := comp.InstalledSet()
+		installed, err := uninstallableComponents(p.PackageManager)
+		if err != nil {
+			return err
+		}
 		var installedComps []comp.Component
 		for i := range comp.Registry {
 			if installed[comp.Registry[i].Name] {
@@ -52,7 +57,7 @@ func runUninstall(cmd *cobra.Command, args []string) error {
 			fmt.Println(styles.Dimmed.Render("No components installed."))
 			return nil
 		}
-		osType := comp.OS(platform.Detect().OS)
+		osType := comp.OS(p.OS)
 		m := picker.New(installedComps, installed, osType, picker.ModeUninstall, flagDryRun)
 		p := tea.NewProgram(&m)
 		result, err := p.Run()
@@ -71,7 +76,7 @@ func runUninstall(cmd *cobra.Command, args []string) error {
 		selected = pickerResult.Selected
 	}
 
-	if !flagDryRun && comp.UninstallNeedsRoot(platform.Detect().PackageManager, selected) {
+	if !flagDryRun && comp.UninstallNeedsRoot(p.PackageManager, selected) {
 		if err := ensureSudo(cmdContext(cmd)); err != nil {
 			return fmt.Errorf("sudo required for uninstall: %w", err)
 		}
@@ -86,8 +91,9 @@ func runUninstall(cmd *cobra.Command, args []string) error {
 // so, unless --force. Detection can miss a leftover (an older kopia than the
 // pinned one, an SSH server that no longer starts at boot), which is what
 // --force is for.
-func installedOrForced(w io.Writer, names []string) []string {
-	if flagForce {
+func installedOrForced(w io.Writer, names []string, pm string) []string {
+	// The executor edits declarations regardless of which binaries are active.
+	if flagForce || pm == "nix" {
 		return names
 	}
 	var installed []string
@@ -99,4 +105,27 @@ func installedOrForced(w io.Writer, names []string) []string {
 		}
 	}
 	return installed
+}
+
+// uninstallableComponents uses the marker on NixOS so the picker includes
+// declarations that have yet to be activated and leaves system config alone.
+func uninstallableComponents(pm string) (map[string]bool, error) {
+	if pm != "nix" {
+		return comp.InstalledSet(), nil
+	}
+	cfg, err := nixos.LoadConfig()
+	if err != nil {
+		return nil, err
+	}
+	names, err := nixos.Declared(cfg)
+	if err != nil {
+		return nil, err
+	}
+	declared := make(map[string]bool, len(names))
+	for _, name := range names {
+		if c := comp.FindByName(name); c != nil && c.Nix != nil {
+			declared[name] = true
+		}
+	}
+	return declared, nil
 }

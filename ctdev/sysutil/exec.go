@@ -25,7 +25,11 @@ func RunEnv(ctx context.Context, o Opts, env []string, name string, args ...stri
 		return nil
 	}
 	cmd := exec.CommandContext(ctx, name, args...)
-	configureProcessGroup(cmd)
+	// A separate process group would background an interactive terminal reader.
+	if o.Stdin == nil {
+		configureProcessGroup(cmd)
+	}
+	cmd.Stdin = o.Stdin
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}
