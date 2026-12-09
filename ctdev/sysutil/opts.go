@@ -7,6 +7,10 @@ type Opts struct {
 	Stdout io.Writer // output destination (progress TUI captures this)
 	DryRun bool      // print what would happen but don't execute
 
+	// Stdin attaches an interactive command to the foreground terminal after
+	// the TUI has released it. Leave nil for commands run under the progress UI.
+	Stdin io.Reader
+
 	// NoSudoPrompt makes SudoRun pass `-n`, so a missing credential fails
 	// immediately instead of prompting. Set it wherever a Bubble Tea program
 	// owns the terminal: sudo would otherwise prompt on /dev/tty, where the

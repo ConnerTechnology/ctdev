@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+
+	"github.com/ConnerTechnology/ctdev/ctdev/nixos"
 )
 
 // ErrUnsupportedOS is returned by GoInstall/GoUninstall when a component
@@ -73,6 +75,10 @@ type Component struct {
 	// from inside the progress TUI, where an un-cached credential hangs.
 	BrewNeedsRoot bool
 
+	// Nix declares the component in the NixOS module when pm is "nix".
+	// Components without a declaration are skipped on NixOS.
+	Nix *nixos.Decl
+
 	// DetectCmd is the command name to check if this component is installed.
 	// If empty, defaults to Name.
 	DetectCmd string
@@ -132,6 +138,10 @@ func (inst *Component) IsInstalled() bool {
 // one would hang — but asking when nothing needs root is what broke
 // shell-config-only installs in containers that have no sudo to ask with.
 func InstallNeedsRoot(pm string, names []string, force bool) bool {
+	if pm == "nix" {
+		// The declarative edit is unprivileged; rebuilding happens after the TUI.
+		return false
+	}
 	for _, name := range names {
 		c := FindByName(name)
 		if c == nil {
@@ -166,6 +176,9 @@ func InstallNeedsRoot(pm string, names []string, force bool) bool {
 // component is marked BrewNeedsRoot or RootAlways, whereas apt/system installs
 // need root for anything other than RootNever.
 func UninstallNeedsRoot(pm string, names []string) bool {
+	if pm == "nix" {
+		return false
+	}
 	for _, name := range names {
 		c := FindByName(name)
 		if c == nil || c.Root == RootNever {

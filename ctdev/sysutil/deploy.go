@@ -11,6 +11,12 @@ import (
 	"time"
 )
 
+// LockDir serializes a read-modify-write operation between ctdev processes.
+// Lock an existing directory that will survive the writes and defer unlock.
+func LockDir(dir string) (unlock func(), err error) {
+	return lockDeployDir(dir, true)
+}
+
 // DeployFile writes a managed configuration file, saving changed originals.
 func DeployFile(content []byte, dest string) error {
 	_, err := DeployFileWithBackup(content, dest)

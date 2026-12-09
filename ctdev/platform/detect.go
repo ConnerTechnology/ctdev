@@ -23,7 +23,7 @@ type Info struct {
 	DistroVersion  string // "22.2", "24.04", etc. (VERSION_ID)
 	Codename       string // "noble", "jammy", etc. (UBUNTU_CODENAME or VERSION_CODENAME)
 	Arch           string // "amd64", "arm64"
-	PackageManager string // "apt", "dnf", "pacman", "brew"
+	PackageManager string // "apt", "dnf", "pacman", "brew", "nix", "unknown", or "" on Windows
 	IsContainer    bool
 }
 
@@ -45,7 +45,7 @@ func detect() Info {
 		Arch: detectArch(),
 	}
 	info.Distro, info.DistroVersion, info.Codename = detectDistro()
-	info.PackageManager = detectPackageManager(info.OS)
+	info.PackageManager = detectPackageManager(info.OS, info.Distro)
 	info.IsContainer = detectContainer()
 	return info
 }
@@ -100,7 +100,11 @@ func parseOSRelease(data string) (id, version, codename string) {
 	return id, version, codename
 }
 
-func detectPackageManager(osType OS) string {
+func detectPackageManager(osType OS, distro string) string {
+	// NixOS packages come from the system configuration, regardless of PATH.
+	if osType == Linux && distro == "nixos" {
+		return "nix"
+	}
 	if osType == MacOS {
 		return "brew"
 	}

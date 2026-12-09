@@ -43,3 +43,23 @@ func TestParseOSReleaseCodename(t *testing.T) {
 		})
 	}
 }
+
+func TestDetectPackageManagerFromOSRelease(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	for _, tc := range []struct {
+		name, osRelease, want string
+		os                    OS
+	}{
+		{"NixOS", "ID=\"nixos\"\n", "nix", Linux},
+		{"Debian with no package manager on PATH", "ID=debian\n", "unknown", Linux},
+		{"macOS", "", "brew", MacOS},
+		{"Windows", "ID=nixos\n", "", Windows},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id, _, _ := parseOSRelease(tc.osRelease)
+			if got := detectPackageManager(tc.os, id); got != tc.want {
+				t.Errorf("package manager for %s/%s = %q, want %q", tc.os, id, got, tc.want)
+			}
+		})
+	}
+}

@@ -3,6 +3,7 @@ package component
 import (
 	"context"
 
+	"github.com/ConnerTechnology/ctdev/ctdev/nixos"
 	"github.com/ConnerTechnology/ctdev/ctdev/nodenv"
 )
 
@@ -43,7 +44,8 @@ var Registry = []Component{
 	{Name: "fonts", Description: "Nerd Fonts for terminal", Category: CategoryRuntime, SupportedOS: []OS{OSAny}, DetectApps: []string{"$HOME/.local/share/fonts/FiraCodeNerdFont-Bold.ttf", "$HOME/Library/Fonts/FiraCodeNerdFont-Bold.ttf"}, Root: RootNever, GoInstall: fontsInstall, GoUninstall: fontsUninstall, Tags: []string{"nerd", "terminal"}},
 	{Name: "antigravity-cli", Description: "Google Antigravity CLI coding agent (agy)", Category: CategoryCLI, SupportedOS: []OS{OSAny}, DetectCmd: "agy", Root: RootNever, GoInstall: antigravityInstall, GoUninstall: antigravityUninstall, Tags: []string{"ai", "google"}},
 	{Name: "gcloud", Description: "Google Cloud CLI (gcloud, gsutil, bq)", Category: CategoryCLI, SupportedOS: []OS{OSMacOS, OSLinux}, GoInstall: gcloudInstall, GoUninstall: gcloudUninstall, Tags: []string{"google", "cloud", "gcp"}},
-	{Name: "gh", Description: "GitHub CLI", Category: CategoryCLI, SupportedOS: []OS{OSAny}, GoInstall: ghInstall, GoUninstall: ghUninstall, Tags: []string{"github", "git"}},
+	{Name: "gh", Description: "GitHub CLI", Category: CategoryCLI, SupportedOS: []OS{OSAny}, GoInstall: ghInstall, GoUninstall: ghUninstall, Tags: []string{"github", "git"},
+		Nix: &nixos.Decl{Packages: []string{"gh"}}},
 	{Name: "git", Description: "Git configuration and aliases", Category: CategoryRuntime, SupportedOS: []OS{OSAny}, GoInstall: gitInstall, GoUninstall: gitUninstall, Tags: []string{"vcs", "version"}},
 	{Name: "git-spice", Description: "Git Spice stacked branches tool", Category: CategoryCLI, SupportedOS: []OS{OSAny}, Detect: func() bool { return isGitSpiceInstalled(context.Background()) }, GoInstall: gitSpiceInstall, GoUninstall: gitSpiceUninstall, Tags: []string{"git", "stacked"}},
 	// No DetectPath: DetectPath is exclusive in IsInstalled, so pinning it to
@@ -80,7 +82,8 @@ var Registry = []Component{
 	{Name: "sops", Description: "Mozilla SOPS secrets manager", Category: CategorySecurity, SupportedOS: []OS{OSAny}, GoInstall: sopsInstall, GoUninstall: sopsUninstall, Tags: []string{"secrets", "encrypt"}},
 	{Name: "ssh", Description: "SSH server, started at boot (Remote Login on macOS)", Category: CategorySystem, SupportedOS: []OS{OSAny}, BrewNeedsRoot: true, Detect: sshServerStartsAtBoot, Root: RootAlways, GoInstall: sshInstall, GoUninstall: sshUninstall, Tags: []string{"ssh", "remote", "server"}},
 	{Name: "syncthing", Description: "Peer-to-peer file sync between your machines", Category: CategoryCLI, SupportedOS: []OS{OSAny}, GoInstall: syncthingInstall, GoUninstall: syncthingUninstall, Tags: []string{"sync", "files"}},
-	{Name: "tailscale", Description: "Tailscale VPN", Category: CategorySecurity, SupportedOS: []OS{OSAny}, BrewNeedsRoot: true, GoInstall: tailscaleInstall, GoUninstall: tailscaleUninstall, Tags: []string{"vpn", "network"}},
+	{Name: "tailscale", Description: "Tailscale VPN", Category: CategorySecurity, SupportedOS: []OS{OSAny}, BrewNeedsRoot: true, GoInstall: tailscaleInstall, GoUninstall: tailscaleUninstall, Tags: []string{"vpn", "network"},
+		Nix: &nixos.Decl{Settings: []string{"services.tailscale.enable = true;"}}},
 	{Name: "terraform", Description: "Terraform infrastructure tool", Category: CategoryInfra, SupportedOS: []OS{OSAny}, GoInstall: terraformInstall, GoUninstall: terraformUninstall, Tags: []string{"iac", "cloud"}},
 	{Name: "tlaplus", Description: "TLA+ tools: the TLC model checker (pinned tla2tools.jar, tlc command)", Category: CategoryCLI, SupportedOS: []OS{OSMacOS, OSLinux}, Dependencies: []string{"java"}, Detect: tlaplusInstalled, Root: RootNever, GoInstall: tlaplusInstall, GoUninstall: tlaplusUninstall, Tags: []string{"tla", "tlc", "formal-verification", "model-checker"}},
 	{Name: "tmux", Description: "Terminal multiplexer", Category: CategoryCLI, SupportedOS: []OS{OSAny}, GoInstall: tmuxInstall, GoUninstall: tmuxUninstall, Tags: []string{"terminal", "session"}},
@@ -88,7 +91,8 @@ var Registry = []Component{
 	{Name: "vscode", Description: "Visual Studio Code", Category: CategoryDesktop, SupportedOS: []OS{OSAny}, DetectCmd: "code", DetectApps: []string{"/Applications/Visual Studio Code.app"}, GoInstall: vscodeInstall, GoUninstall: vscodeUninstall, Tags: []string{"editor", "ide"}},
 	{Name: "weston", Description: "Weston Wayland compositor", Category: CategorySystem, SupportedOS: []OS{OSLinux}, GoInstall: SimplePackageInstaller("weston"), GoUninstall: SimplePackageUninstaller("weston"), Tags: []string{"wayland", "compositor"}},
 	{Name: "zoxide", Description: "Smarter cd that learns your directories", Category: CategoryCLI, SupportedOS: []OS{OSAny}, GoInstall: SimplePackageInstaller("zoxide"), GoUninstall: SimplePackageUninstaller("zoxide"), Tags: []string{"cd", "shell"}},
-	{Name: "zsh", Description: "Zsh, Oh My Zsh, Pure prompt, plugins", Category: CategoryRuntime, SupportedOS: []OS{OSAny}, DetectPath: "$HOME/.oh-my-zsh", GoInstall: zshInstall, GoUninstall: zshUninstall, Tags: []string{"shell", "ohmyzsh"}},
+	{Name: "zsh", Description: "Zsh, Oh My Zsh, Pure prompt, plugins", Category: CategoryRuntime, SupportedOS: []OS{OSAny}, Detect: zshInstalled, GoInstall: zshInstall, GoUninstall: zshUninstall, Tags: []string{"shell", "ohmyzsh"},
+		Nix: &nixos.Decl{Settings: []string{"programs.zsh.enable = true;", "users.users.{user}.shell = lib.mkDefault pkgs.zsh;"}}},
 }
 
 func InstalledSet() map[string]bool {
