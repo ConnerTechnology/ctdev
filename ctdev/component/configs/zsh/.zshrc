@@ -130,8 +130,24 @@ zstyle ':completion:*' cache-path "${XDG_CACHE_HOME:-$HOME/.cache}/zsh"
 
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ SSH ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-if [ -z "$SSH_AUTH_SOCK" ]; then
-    eval "$(ssh-agent -s)" > /dev/null
+# One agent per user, not one per shell. ssh-agent detaches from the shell that
+# starts it, so `eval "$(ssh-agent -s)"` kept the agent alive after that shell
+# exited: every ssh login, where no desktop keyring had already set
+# SSH_AUTH_SOCK, left another agent behind for the life of the machine, and each
+# one held no keys because nothing ever ran ssh-add against it. Bind the agent
+# to a fixed socket instead and reuse whatever already answers there. The socket
+# sits in a directory only this user can write, so nothing else can leave one
+# at the path we are about to trust.
+if [[ -z "$SSH_AUTH_SOCK" ]]; then
+  export SSH_AUTH_SOCK="${XDG_RUNTIME_DIR:-$HOME/.ssh}/ctdev-ssh-agent.sock"
+  # ssh-add exits 2 when it cannot reach an agent at all and 1 when it reaches
+  # one that holds no keys, so only 2 means this socket needs a new agent.
+  ssh-add -l >/dev/null 2>&1
+  if (( $? == 2 )); then
+    mkdir -p -m 700 "${SSH_AUTH_SOCK:h}"
+    rm -f "$SSH_AUTH_SOCK"
+    ssh-agent -a "$SSH_AUTH_SOCK" >/dev/null 2>&1
+  fi
 fi
 
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ Secrets ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
