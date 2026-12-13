@@ -67,6 +67,12 @@ type Component struct {
 	// value assumes a package-manager install, so only exceptions declare it.
 	Root RootNeed
 
+	// RootWhenInstalled, when set, reports whether rerunning the install over
+	// an installed component does privileged work this time, for a
+	// RootWhenMissing component whose rerun repairs system state: rex turns
+	// lingering back on when it is off.
+	RootWhenInstalled func() bool
+
 	// BrewNeedsRoot marks the few components whose Homebrew install escalates.
 	// Root can't answer this on its own because it isn't OS-aware: `apt install
 	// docker` needs root while `brew install jq` does not, so on Homebrew the
@@ -165,6 +171,9 @@ func InstallNeedsRoot(pm string, names []string, force bool) bool {
 		}
 		// --force re-runs the install step even when it's already there.
 		if force || !c.IsInstalled() {
+			return true
+		}
+		if c.RootWhenInstalled != nil && c.RootWhenInstalled() {
 			return true
 		}
 	}

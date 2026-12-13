@@ -170,6 +170,14 @@ func AddAPTSource(ctx context.Context, o Opts, line, filename string) error {
 	return SudoWriteFileMode(ctx, o, line+"\n", "/etc/apt/sources.list.d/"+filename, "0644")
 }
 
+// APTLockConf is apt.conf text that makes apt-get wait aptLockTimeout for the
+// dpkg lock, as APTGet's apt-get does. It is for an apt-get ctdev can't pass
+// `-o` to, such as one inside a vendor's install script: write it to a file
+// and point APT_CONFIG at it. It doesn't cover the lists lock.
+func APTLockConf() string {
+	return fmt.Sprintf("DPkg::Lock::Timeout \"%d\";\n", int(aptLockTimeout.Seconds()))
+}
+
 // APTUpdate runs apt-get update.
 func APTUpdate(ctx context.Context, o Opts) error {
 	return APTGet(ctx, o, "update", "-qq")
