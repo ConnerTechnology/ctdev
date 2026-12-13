@@ -20,7 +20,8 @@ import (
 // its rex CLI into Homebrew's bin; ctdev update offers the cask through brew.
 // On Linux, Rex's own install.sh adds the Rex apt repository and installs the
 // rex package, so apt upgrade keeps it current and it needs no update scanner.
-// NixOS gets Rex from its flake, which ctdev doesn't manage.
+// On NixOS, ctdev's module declares the package from Rex's flake, its ssh
+// guard and lingering; Rex moves only when rexNixFlake does.
 const (
 	rexCask           = "rex-app"
 	rexMacApp         = "/Applications/Rex.app"
@@ -29,6 +30,24 @@ const (
 	rexPinFile        = "/etc/apt/preferences.d/rex"
 	rexKeyring        = "/usr/share/keyrings/rex-archive-keyring.gpg"
 	rexKeyringPackage = "rex-archive-keyring"
+
+	// rexNixFlake pins one Rex release. The module is evaluated as part of a
+	// flake, and pure evaluation refuses to fetch a flake without its narHash.
+	// To bump Rex on NixOS, change the version and the narHash together: the
+	// stable channel URL, .../rex/nix/stable.tar.gz, names the newest
+	// release's own URL in its Link rel="immutable" header, and
+	// `nix flake metadata <that URL>` prints its narHash.
+	rexNixFlake = "https://pkgs.superlogical.com/rex/nix/stable/1.0.1.tar.gz?narHash=sha256-XsMHbwTwIsvGv53ffvOh1uXjt6u3FiDJWQxrCCQEXO0%3D"
+	// rexNixPackage is the flake's rex package: the binary, the xterm-rex
+	// terminfo entry and the ssh guard. Nix parses a selection from a
+	// parenthesized expression as one list element, so it can sit in
+	// environment.systemPackages as is. The flake's nixosModules.default isn't
+	// used: it runs a shared server rather than each account's own.
+	rexNixPackage = `(builtins.getFlake "` + rexNixFlake + `").packages.${pkgs.stdenv.hostPlatform.system}.rex`
+	// rexNixSSHGuard includes the guard the way Rex's NixOS module does. NixOS
+	// writes /etc/ssh/ssh_config itself and never reads ssh_config.d, where the
+	// .deb puts it.
+	rexNixSSHGuard = `programs.ssh.extraConfig = lib.mkAfter "Include ${` + rexNixPackage + `}/share/rex/ssh_config.d/50-rex.conf\n";`
 )
 
 // rexInstalled asks the rex on PATH for its version on Linux rather than
@@ -70,6 +89,14 @@ func rexInstall(ctx context.Context, opts ExecOpts) error {
 	switch p.OS {
 	case platform.MacOS:
 	case platform.Linux:
+		if p.PackageManager == "nix" {
+			// Reached only once a rebuild has put Rex on PATH, and the module
+			// already declares lingering. `rex server install` would write
+			// units naming this release's store path, which a bump and garbage
+			// collection delete, so a rex command autostarts the server instead.
+			fmt.Fprintln(opts.Stdout, "Rex is declared in the NixOS module.")
+			return nil
+		}
 		if p.PackageManager != "apt" {
 			return unsupportedPMError("Rex", p.PackageManager)
 		}
