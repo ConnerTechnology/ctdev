@@ -21,7 +21,7 @@ import (
 // On Linux, Rex's own install.sh adds the Rex apt repository and installs the
 // rex package, so apt upgrade keeps it current and it needs no update scanner.
 // On NixOS, ctdev's module declares the package from Rex's flake, its ssh
-// guard and lingering; Rex moves only when rexNixFlake does.
+// guard; Rex moves only when rexNixFlake does.
 const (
 	rexCask           = "rex-app"
 	rexMacApp         = "/Applications/Rex.app"

@@ -100,7 +100,7 @@ func TestRunComponentDeclaresRexOnNixOS(t *testing.T) {
 	want := "# ctdev-components: rex\n{ pkgs, lib, ... }:\n{\n" +
 		"  environment.systemPackages = with pkgs; [\n    " + pkg + "\n  ];\n" +
 		`  programs.ssh.extraConfig = lib.mkAfter "Include ${` + pkg + `}/share/rex/ssh_config.d/50-rex.conf\n";` + "\n" +
-		"  users.users.example-user.linger = true;\n}\n"
+		"}\n"
 	modulePath := filepath.Join(cfg.Flake, cfg.Module)
 	module, err := os.ReadFile(modulePath)
 	if err != nil {
