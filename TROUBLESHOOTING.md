@@ -141,6 +141,15 @@ the system stopped between the two renames.
 
 **Configs not updating:** `ctdev install zsh` always re-deploys .zshrc, aliases, exports, completions, and path configs even when oh-my-zsh is already installed.
 
+**Garbled prompt over ssh from Ghostty:** backspace doesn't erase, or the prompt prints codes
+such as `ESC[3242m`. The machine's ncurses has no entry for Ghostty's `TERM=xterm-ghostty`.
+`ctdev install zsh` redeploys a `.zshrc` that falls back to `xterm-256color` there. To keep
+Ghostty's own entry instead, copy it from the Mac once: `infocmp -x xterm-ghostty | ssh host -- tic -x -`.
+
+**Many ssh-agent processes:** a `.zshrc` from before this fix started an agent in every shell
+without `SSH_AUTH_SOCK`, and each one kept running. Re-run `ctdev install zsh`: shells now share
+one agent on `$XDG_RUNTIME_DIR/ssh-agent.socket`. Then stop the old ones: `pkill -x -f 'ssh-agent -s'`.
+
 **Cancel a hung install/update:** Ctrl-C terminates the currently running subprocess (apt-get, dkms, large downloads, etc.) thanks to ctx plumbing through the shell-out layer.
 
 ## Node/Ruby

@@ -1,3 +1,9 @@
+# A terminal newer than this machine's ncurses, such as Ghostty (xterm-ghostty) over ssh, has no
+# terminfo entry here. zsh then can't drive the screen: backspace doesn't erase and prompt colors
+# print as text. Fall back to an entry every ncurses has, before anything draws.
+zmodload zsh/terminfo
+(( ${+terminfo[cols]} )) || export TERM=xterm-256color
+
 # Path to your Oh My Zsh installation.
 export ZSH="$HOME/.oh-my-zsh"
 
@@ -130,8 +136,15 @@ zstyle ':completion:*' cache-path "${XDG_CACHE_HOME:-$HOME/.cache}/zsh"
 
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ SSH ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-if [ -z "$SSH_AUTH_SOCK" ]; then
-    eval "$(ssh-agent -s)" > /dev/null
+# One agent per user, on a fixed socket that every shell reuses. Starting one per shell left an
+# agent running after each shell exited. ssh-add exits 2 when no agent answers on the socket.
+if [[ -z $SSH_AUTH_SOCK ]]; then
+  export SSH_AUTH_SOCK="${XDG_RUNTIME_DIR:-$HOME/.ssh}/ssh-agent.socket"
+  ssh-add -l >/dev/null 2>&1
+  if (( $? == 2 )); then
+    rm -f "$SSH_AUTH_SOCK"
+    eval "$(ssh-agent -s -a "$SSH_AUTH_SOCK")" >/dev/null
+  fi
 fi
 
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ Secrets ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
