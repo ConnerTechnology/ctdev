@@ -55,9 +55,13 @@ func rexInstalled() bool {
 // as sd_booted() and Rex's install.sh. A container can have systemctl
 // installed without systemd running, and `rex server install` fails there.
 func systemdRunning() bool {
-	_, err := os.Stat("/run/systemd/system")
+	_, err := os.Stat(systemdBootedDir)
 	return err == nil
 }
+
+// systemdBootedDir exists only when systemd booted the machine. A variable so
+// tests can take either branch on any machine.
+var systemdBootedDir = "/run/systemd/system"
 
 func rexInstall(ctx context.Context, opts ExecOpts) error {
 	p := platform.Detect()
@@ -78,16 +82,21 @@ func rexInstall(ctx context.Context, opts ExecOpts) error {
 
 	if !opts.Force && alreadyInstalled("rex") {
 		fmt.Fprintln(opts.Stdout, "Rex already installed")
-		return nil
+		if p.OS == platform.MacOS {
+			return nil
+		}
+	} else {
+		fmt.Fprintln(opts.Stdout, "Installing Rex...")
+		if p.OS == platform.MacOS {
+			return sysutil.BrewCaskInstallVerified(ctx, o, rexCask, rexInstalled)
+		}
+		if err := rexInstallPackage(ctx, o); err != nil {
+			return err
+		}
 	}
-	fmt.Fprintln(opts.Stdout, "Installing Rex...")
-
-	if p.OS == platform.MacOS {
-		return sysutil.BrewCaskInstallVerified(ctx, o, rexCask, rexInstalled)
-	}
-	if err := rexInstallPackage(ctx, o); err != nil {
-		return err
-	}
+	// The server setup runs on every install, Rex already there or not, so a
+	// rerun finishes what an earlier run left undone and sets up a Rex that was
+	// installed by hand.
 	return rexServerInstall(ctx, o)
 }
 
@@ -97,6 +106,12 @@ func rexInstall(ctx context.Context, opts ExecOpts) error {
 // which a hand-written apt source would have to repeat. It is downloaded as
 // the user and run through SudoRun, not piped into a root shell, so a failed
 // download stops here instead of feeding sh nothing.
+//
+// The script runs apt-get itself without a lock wait, so on a freshly booted
+// machine, where apt-daily or unattended-upgrades holds an apt lock, it would
+// fail at once. APTUpdate first waits out a held lists lock, which the
+// script's apt-get update needs, and APT_CONFIG gives the script's apt-get
+// install the dpkg lock wait that APTGet uses.
 func rexInstallPackage(ctx context.Context, o sysutil.Opts) error {
 	dir, err := os.MkdirTemp("", "ctdev-rex-*")
 	if err != nil {
@@ -109,7 +124,15 @@ func rexInstallPackage(ctx context.Context, o sysutil.Opts) error {
 	} else if err := sysutil.DownloadFile(ctx, rexInstallURL, script); err != nil {
 		return err
 	}
-	if err := sysutil.SudoRun(ctx, o, "sh", script); err != nil {
+	aptConf := filepath.Join(dir, "apt.conf")
+	if err := os.WriteFile(aptConf, []byte(sysutil.APTLockConf()), 0o644); err != nil {
+		return err
+	}
+	if err := sysutil.APTUpdate(ctx, o); err != nil {
+		return err
+	}
+	// `env` carries APT_CONFIG across sudo, which resets the environment.
+	if err := sysutil.SudoRun(ctx, o, "env", "APT_CONFIG="+aptConf, "sh", script); err != nil {
 		return fmt.Errorf("rex installer: %w", err)
 	}
 	// Detection asks whichever rex comes first on PATH, so check that one: a
@@ -129,7 +152,8 @@ func rexInstallPackage(ctx context.Context, o sysutil.Opts) error {
 // Keeping the server up after logout needs lingering. `rex server install`
 // tries to turn it on, but logind lets an account do that for itself only
 // through polkit, which minimal servers often lack; there it warns, exits 0,
-// and the server stops at logout. So ctdev turns lingering on as root first.
+// and the server stops at logout. So ctdev turns lingering on as root first,
+// when it is off: a rerun with lingering on needs no sudo.
 func rexServerInstall(ctx context.Context, o sysutil.Opts) error {
 	if !systemdRunning() {
 		fmt.Fprintln(o.Stdout, "systemd isn't running here, so nothing starts a Rex server at boot. Start one with: rex server start")
@@ -139,10 +163,36 @@ func rexServerInstall(ctx context.Context, o sysutil.Opts) error {
 	if err != nil {
 		return err
 	}
-	if err := sysutil.SudoRun(ctx, o, "loginctl", "enable-linger", u.Username); err != nil {
-		return err
+	if !lingering(u.Username) {
+		if err := sysutil.SudoRun(ctx, o, "loginctl", "enable-linger", u.Username); err != nil {
+			return err
+		}
 	}
 	return sysutil.Run(ctx, o, "rex", "server", "install")
+}
+
+// lingerDir is where logind marks each account it keeps running after
+// logout, one empty file per account. A variable so tests can point it at a
+// temporary directory.
+var lingerDir = "/var/lib/systemd/linger"
+
+// lingering reports whether logind keeps the account's services running after
+// logout, without root. It reads logind's marker file rather than running
+// `loginctl show-user`, which needs logind reachable over D-Bus and fails,
+// rather than answering no, for an account with no session.
+func lingering(username string) bool {
+	_, err := os.Stat(filepath.Join(lingerDir, username))
+	return err == nil
+}
+
+// rexNeedsLinger reports whether `ctdev install rex` will turn lingering on,
+// which needs root even when Rex is already installed.
+func rexNeedsLinger() bool {
+	if runtime.GOOS != "linux" || !systemdRunning() {
+		return false
+	}
+	u, err := user.Current()
+	return err == nil && !lingering(u.Username)
 }
 
 // rexUninstall leaves ~/.config/rex and ~/.local/state/rex, the user's
