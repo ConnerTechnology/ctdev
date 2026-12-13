@@ -90,10 +90,16 @@ func rexInstall(ctx context.Context, opts ExecOpts) error {
 	case platform.MacOS:
 	case platform.Linux:
 		if p.PackageManager == "nix" {
-			// Reached only once a rebuild has put Rex on PATH, and the module
-			// already declares lingering. `rex server install` would write
-			// units naming this release's store path, which a bump and garbage
-			// collection delete, so a rex command autostarts the server instead.
+			// Reached only once a rebuild has put Rex on PATH. `rex server
+			// install` would write units naming this release's store path,
+			// which a bump and garbage collection delete, so a rex command
+			// autostarts the server instead, inside the caller's login
+			// session. Lingering isn't what keeps it up after logout: it
+			// never runs under user@. NixOS leaves logind's KillUserProcesses
+			// off, so logout leaves the session's scope running, and logind
+			// keeps user@ and /run/user/<uid>, which holds the server's
+			// socket, until the scope's last process exits. With
+			// KillUserProcesses on, logout kills the server, lingering or not.
 			fmt.Fprintln(opts.Stdout, "Rex is declared in the NixOS module.")
 			return nil
 		}
@@ -225,6 +231,10 @@ func rexNeedsLinger() bool {
 // rexUninstall leaves ~/.config/rex and ~/.local/state/rex, the user's
 // settings and saved sessions. It leaves lingering on too, as
 // `rex server uninstall` does: other services of the account may need it.
+//
+// NixOS never calls it: uninstall only drops the module's lines, so a server
+// that is already running keeps running until it is stopped or the machine
+// reboots.
 func rexUninstall(ctx context.Context, opts ExecOpts) error {
 	p := platform.Detect()
 	o := execOpts(opts)
