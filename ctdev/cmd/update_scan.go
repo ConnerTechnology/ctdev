@@ -304,6 +304,7 @@ var managedCasks = map[string]string{
 	"linear-linear":                 "linear",
 	"logi-options+":                 "logi-options",
 	"paper-design":                  "paper",
+	"rex-app":                       "rex",
 	"slack":                         "slack",
 	"tailscale":                     "tailscale",
 	"temurin":                       "java",
