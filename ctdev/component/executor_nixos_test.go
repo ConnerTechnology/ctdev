@@ -78,6 +78,50 @@ func TestRunComponentDeclaresNixOSComponents(t *testing.T) {
 	}
 }
 
+func TestRunComponentDeclaresRexOnNixOS(t *testing.T) {
+	cfg := saveTestNixConfig(t)
+	ctx := context.Background()
+	opts := ExecOpts{Stdout: io.Discard}
+	c := *FindByName("rex")
+	c.Detect = func() bool { return false }
+	c.GoInstall = func(context.Context, ExecOpts) error {
+		t.Fatal("ran GoInstall before the declaration was activated")
+		return nil
+	}
+	c.GoUninstall = func(context.Context, ExecOpts) error {
+		t.Fatal("ran imperative uninstaller on NixOS")
+		return nil
+	}
+
+	if result := runComponent(ctx, &c, opts, "nix", true); result.Err != nil || !result.NeedsRebuild || !result.NixChange.Changed {
+		t.Fatalf("install rex = %+v", result)
+	}
+	const pkg = `(builtins.getFlake "https://pkgs.superlogical.com/rex/nix/stable/1.0.1.tar.gz?narHash=sha256-XsMHbwTwIsvGv53ffvOh1uXjt6u3FiDJWQxrCCQEXO0%3D").packages.${pkgs.stdenv.hostPlatform.system}.rex`
+	want := "# ctdev-components: rex\n{ pkgs, lib, ... }:\n{\n" +
+		"  environment.systemPackages = with pkgs; [\n    " + pkg + "\n  ];\n" +
+		`  programs.ssh.extraConfig = lib.mkAfter "Include ${` + pkg + `}/share/rex/ssh_config.d/50-rex.conf\n";` + "\n" +
+		"}\n"
+	modulePath := filepath.Join(cfg.Flake, cfg.Module)
+	module, err := os.ReadFile(modulePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(string(module), want) {
+		t.Errorf("generated module:\n%s\nwant it to end with:\n%s", module, want)
+	}
+
+	if result := runComponent(ctx, &c, opts, "nix", false); result.Err != nil || !result.NeedsRebuild || !result.NixChange.Changed {
+		t.Fatalf("uninstall rex = %+v", result)
+	}
+	module, err = os.ReadFile(modulePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(module), "rex") || strings.Contains(string(module), "linger") {
+		t.Errorf("uninstalled module still declares Rex:\n%s", module)
+	}
+}
+
 func TestRunComponentNixOSReusesInstalledPath(t *testing.T) {
 	saveTestNixConfig(t)
 	c := *FindByName("zsh")

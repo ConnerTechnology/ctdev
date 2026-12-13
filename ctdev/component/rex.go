@@ -20,7 +20,8 @@ import (
 // its rex CLI into Homebrew's bin; ctdev update offers the cask through brew.
 // On Linux, Rex's own install.sh adds the Rex apt repository and installs the
 // rex package, so apt upgrade keeps it current and it needs no update scanner.
-// NixOS gets Rex from its flake, which ctdev doesn't manage.
+// On NixOS, ctdev's module declares the package from Rex's flake, its ssh
+// guard; Rex moves only when rexNixFlake does.
 const (
 	rexCask           = "rex-app"
 	rexMacApp         = "/Applications/Rex.app"
@@ -29,6 +30,24 @@ const (
 	rexPinFile        = "/etc/apt/preferences.d/rex"
 	rexKeyring        = "/usr/share/keyrings/rex-archive-keyring.gpg"
 	rexKeyringPackage = "rex-archive-keyring"
+
+	// rexNixFlake pins one Rex release. The module is evaluated as part of a
+	// flake, and pure evaluation refuses to fetch a flake without its narHash.
+	// To bump Rex on NixOS, change the version and the narHash together: the
+	// stable channel URL, .../rex/nix/stable.tar.gz, names the newest
+	// release's own URL in its Link rel="immutable" header, and
+	// `nix flake metadata <that URL>` prints its narHash.
+	rexNixFlake = "https://pkgs.superlogical.com/rex/nix/stable/1.0.1.tar.gz?narHash=sha256-XsMHbwTwIsvGv53ffvOh1uXjt6u3FiDJWQxrCCQEXO0%3D"
+	// rexNixPackage is the flake's rex package: the binary, the xterm-rex
+	// terminfo entry and the ssh guard. Nix parses a selection from a
+	// parenthesized expression as one list element, so it can sit in
+	// environment.systemPackages as is. The flake's nixosModules.default isn't
+	// used: it runs a shared server rather than each account's own.
+	rexNixPackage = `(builtins.getFlake "` + rexNixFlake + `").packages.${pkgs.stdenv.hostPlatform.system}.rex`
+	// rexNixSSHGuard includes the guard the way Rex's NixOS module does. NixOS
+	// writes /etc/ssh/ssh_config itself and never reads ssh_config.d, where the
+	// .deb puts it.
+	rexNixSSHGuard = `programs.ssh.extraConfig = lib.mkAfter "Include ${` + rexNixPackage + `}/share/rex/ssh_config.d/50-rex.conf\n";`
 )
 
 // rexInstalled asks the rex on PATH for its version on Linux rather than
@@ -70,6 +89,20 @@ func rexInstall(ctx context.Context, opts ExecOpts) error {
 	switch p.OS {
 	case platform.MacOS:
 	case platform.Linux:
+		if p.PackageManager == "nix" {
+			// Reached only once a rebuild has put Rex on PATH. `rex server
+			// install` would write units naming this release's store path,
+			// which a bump and garbage collection delete, so a rex command
+			// autostarts the server instead, inside the caller's login
+			// session. Lingering isn't what keeps it up after logout: it
+			// never runs under user@. NixOS leaves logind's KillUserProcesses
+			// off, so logout leaves the session's scope running, and logind
+			// keeps user@ and /run/user/<uid>, which holds the server's
+			// socket, until the scope's last process exits. With
+			// KillUserProcesses on, logout kills the server, lingering or not.
+			fmt.Fprintln(opts.Stdout, "Rex is declared in the NixOS module.")
+			return nil
+		}
 		if p.PackageManager != "apt" {
 			return unsupportedPMError("Rex", p.PackageManager)
 		}
@@ -198,6 +231,10 @@ func rexNeedsLinger() bool {
 // rexUninstall leaves ~/.config/rex and ~/.local/state/rex, the user's
 // settings and saved sessions. It leaves lingering on too, as
 // `rex server uninstall` does: other services of the account may need it.
+//
+// NixOS never calls it: uninstall only drops the module's lines, so a server
+// that is already running keeps running until it is stopped or the machine
+// reboots.
 func rexUninstall(ctx context.Context, opts ExecOpts) error {
 	p := platform.Detect()
 	o := execOpts(opts)
