@@ -39,7 +39,7 @@ func Providers() []Provider {
 	return []Provider{
 		{Name: "Claude", Read: limited(readClaude)},
 		{Name: "ChatGPT", Read: limited(readCodex)},
-		{Name: "Gemini", Read: limited(readGemini)},
+		{Name: "Antigravity", Read: limited(readGemini)},
 	}
 }
 

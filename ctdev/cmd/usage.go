@@ -16,7 +16,7 @@ import (
 
 var usageCmd = &cobra.Command{
 	Use:   "usage",
-	Short: "Show how much of your Claude, ChatGPT and Gemini limits you have used",
+	Short: "Show how much of your Claude, ChatGPT and Antigravity limits you have used",
 	Long: `Show how much of each AI subscription limit you have used, and when it resets.
 
 The screen reads the claude, codex and agy CLIs once a minute; r reads them now, v changes the
