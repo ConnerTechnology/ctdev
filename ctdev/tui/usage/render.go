@@ -1,217 +1,323 @@
 package usage
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
-	"charm.land/bubbles/v2/progress"
 	"charm.land/lipgloss/v2"
 	"github.com/ConnerTechnology/ctdev/ctdev/tui/styles"
 	"github.com/ConnerTechnology/ctdev/ctdev/usage"
 	"github.com/charmbracelet/x/ansi"
 )
 
-// layouts are the ways to draw the screen; v cycles them. Each is a pure function of the
-// providers, the time and the terminal width.
-var layouts = []struct {
-	name   string
-	render func(ps []provider, now time.Time, width int) string
-}{
-	{"grouped", grouped},
-	{"cards", cards},
-	{"compact", compact},
+// table is what the screen shows, decided before anything is drawn: a column per window
+// length, and a group of rows per provider under its company.
+type table struct {
+	periods []string
+	groups  []group
+	updated time.Time // when the newest good reading was taken; zero before any
+	offline bool      // every provider's last read failed, so what is shown may be out of date
 }
 
-// grouped is a heading per provider with its age, then a row per limit.
-func grouped(ps []provider, now time.Time, width int) string {
-	labelW := labelWidth(ps)
-	var lines []string
-	for i, p := range ps {
-		if i > 0 {
-			lines = append(lines, "")
-		}
-		lines = append(lines, heading(p, now, width)...)
-		lines = append(lines, prefixed("  ", p.problem())...)
-		lines = append(lines, prefixed("  ", rows(p.windows, now, width-2, labelW))...)
-	}
-	return fit(lines, width)
+type state int
+
+const (
+	loading   state = iota // not read yet
+	signedOut              // the read failed because the CLI is signed out
+	failed                 // the read failed for another reason, with nothing to show
+	ok                     // there is a reading, maybe older than the last read
+)
+
+type group struct {
+	company string
+	product string
+	state   state
+	rows    []row
+	err     error // why the read failed, for signedOut and failed
 }
 
-// cards is a bordered box per provider.
-func cards(ps []provider, now time.Time, width int) string {
-	const frame = 4 // the border and one space of padding on each side
-	inner := min(width, 80) - frame
-	box := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(styles.Dimmed.GetForeground()).
-		Padding(0, 1)
-	labelW := labelWidth(ps)
-	var out []string
-	for _, p := range ps {
-		lines := append(heading(p, now, inner), p.problem()...)
-		lines = append(lines, rows(p.windows, now, inner, labelW)...)
-		out = append(out, box.Render(fit(lines, inner)))
-	}
-	return strings.Join(out, "\n")
+// row is one limit's name and its window of each length.
+type row struct {
+	name  string
+	cells map[string]cell // by period; a period it lacks is drawn as a ghost rail
 }
 
-// compact is one line per limit, led by the provider's name, with no headings. The reading's
-// age follows the provider's first limit, in a column the bars leave free where the terminal
-// is wide enough; on a narrower one it gets its own line.
-func compact(ps []provider, now time.Time, width int) string {
-	nameW := 0
+type cell struct {
+	percent float64
+	left    time.Duration // until the window resets; 0 when the vendor gave no reset time
+}
+
+func buildTable(ps []provider, now time.Time) table {
+	var t table
+	var held, current bool
 	for _, p := range ps {
-		nameW = max(nameW, ansi.StringWidth(p.Product))
-	}
-	rowW, labelW := width-nameW-2, labelWidth(ps)
-	barsW := rowW
-	if rowW >= compactMin+statusW {
-		barsW -= statusW
-	}
-	var lines []string
-	for _, p := range ps {
-		rs := rows(p.windows, now, barsW, labelW)
-		st := status(p, now)
+		g := group{company: p.Company, product: p.Product, err: p.err}
+		var signIn *usage.SignInError
 		switch {
-		case st == "":
-		case len(rs) > 0 && ansi.StringWidth(rs[0])+2+ansi.StringWidth(st) <= rowW:
-			rs[0] += "  " + st
+		case len(p.windows) > 0:
+			g.state = ok
+		case p.err == nil:
+			g.state = loading
+		case errors.As(p.err, &signIn):
+			g.state = signedOut
 		default:
-			rs = append([]string{st}, rs...)
+			g.state = failed
 		}
-		name := styles.Bold.Render(pad(p.Product, nameW)) + "  "
-		lines = append(lines, prefixed(name, append(p.problem(), rs...))...)
+		for _, w := range p.windows {
+			name := cmp.Or(w.Scope, p.Product)
+			i := slices.IndexFunc(g.rows, func(r row) bool { return r.name == name })
+			if i < 0 {
+				g.rows = append(g.rows, row{name: name, cells: map[string]cell{}})
+				i = len(g.rows) - 1
+			}
+			c := cell{percent: w.Percent}
+			switch {
+			case w.Resets.IsZero():
+			case now.Before(w.Resets):
+				c.left = w.Resets.Sub(now)
+			default:
+				// The window started over after this reading, so nothing of it is used yet.
+				c.percent = 0
+			}
+			g.rows[i].cells[w.Period] = c
+			if !slices.Contains(t.periods, w.Period) {
+				t.periods = append(t.periods, w.Period)
+			}
+		}
+		if p.at.After(t.updated) {
+			t.updated = p.at
+		}
+		held = held || len(p.windows) > 0
+		current = current || (!p.at.IsZero() && p.err == nil)
+		t.groups = append(t.groups, g)
 	}
+	slices.SortStableFunc(t.periods, func(a, b string) int {
+		return cmp.Or(cmp.Compare(periodRank(a), periodRank(b)), cmp.Compare(a, b))
+	})
+	t.offline = held && !current
+	return t
+}
+
+func periodRank(p string) int {
+	switch p {
+	case "5h":
+		return 0
+	case "weekly":
+		return 1
+	}
+	return 2
+}
+
+// The wide layout's columns. A cell is a meter, its percent and "in 30d 23h".
+const (
+	barW     = 12
+	percentW = 4
+	resetW   = 11
+	cellW    = barW + 1 + percentW + 1 + resetW
+	cellGap  = 3
+	minNameW = 16
+)
+
+// The narrow layout's columns: a name, then a period label, before the meter.
+const (
+	narrowNameW  = 10
+	narrowLabelW = 3
+	narrowW      = narrowNameW + narrowLabelW + barW + 1 + percentW + 2 + len("30d 23h")
+)
+
+var spinner = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+
+// rails are a meter's glyphs. On screen, color alone tells used cells from unused ones and a
+// ghost rail from a meter; in plain text the track is drawn light and the ghost left out.
+type rails struct{ track, ghost string }
+
+var (
+	colorRails = rails{track: "━", ghost: "━"}
+	plainRails = rails{track: "─", ghost: " "}
+)
+
+// draw lays the table out wide when that fits in width, else one line per period, and never
+// lets a line wrap. frame is the spinner's frame.
+func draw(t table, width, frame int, r rails) string {
+	layoutW, body := wide(t, frame, r)
+	if layoutW > width {
+		layoutW, body = narrow(t, frame, r)
+	}
+	lines := append([]string{title(t, min(layoutW, width)), ""}, body...)
+	lines = append(lines, "", styles.Help.Render("r refresh · q quit"))
 	return fit(lines, width)
 }
 
-// statusW holds the widest usual status and the gap before it; compactMin is the narrowest
-// row worth sharing with it.
-const (
-	statusW    = 24
-	compactMin = 50
-)
-
-// heading is the provider's name and its reading's status, on two lines when one can't hold both.
-func heading(p provider, now time.Time, width int) []string {
-	name, s := styles.Header.Render(p.Product), status(p, now)
-	switch {
-	case s == "":
-		return []string{name}
-	case ansi.StringWidth(name)+2+ansi.StringWidth(s) <= width:
-		return []string{name + "  " + s}
+func title(t table, width int) string {
+	left := styles.Bold.Render("ctdev usage")
+	if t.updated.IsZero() {
+		return left
 	}
-	return []string{name, s}
+	right := styles.Dimmed.Render("updated " + t.updated.Format("3:04 PM"))
+	if t.offline {
+		right = styles.Warning.Render("offline") + styles.Dimmed.Render(" · updated "+t.updated.Format("3:04 PM"))
+	}
+	gap := width - ansi.StringWidth(left) - ansi.StringWidth(right)
+	return left + strings.Repeat(" ", max(1, gap)) + right
 }
 
-// status says how old the reading is, that it is stale, or that the first one is under way.
-func status(p provider, now time.Time) string {
-	switch {
-	case p.at.IsZero() && p.busy:
-		return styles.Dimmed.Render("reading…")
-	case p.at.IsZero():
-		return ""
-	case p.err != nil:
-		return styles.Warning.Render("stale, read " + ago(now.Sub(p.at)))
-	default:
-		return styles.Dimmed.Render("read " + ago(now.Sub(p.at)))
-	}
-}
-
-// problem is the reason the last read failed, on one line.
-func (p provider) problem() []string {
-	if p.err == nil {
-		return nil
-	}
-	first, _, _ := strings.Cut(p.err.Error(), "\n")
-	return []string{styles.Error.Render("! " + first)}
-}
-
-// The columns of a limit's row after its label: bar, percent, reset countdown.
-const (
-	percentW = 4 // "100%"
-	resetW   = 7 // "30d 23h"
-	minBar   = 5
-	maxBar   = 40
-	gaps     = 3
-)
-
-// labelWidth is the widest label of any provider's limits, so every bar starts in one column.
-func labelWidth(ps []provider) int {
-	w := 0
-	for _, p := range ps {
-		for _, win := range p.windows {
-			w = max(w, ansi.StringWidth(label(win)))
+// wide is a column per period, its head over the meters, and a line per row.
+func wide(t table, frame int, r rails) (int, []string) {
+	nameW := minNameW
+	for _, g := range t.groups {
+		for _, n := range g.names() {
+			nameW = max(nameW, 2+ansi.StringWidth(n)+2)
 		}
 	}
-	return w
+	n := max(1, len(t.periods))
+	tableW := nameW + n*cellW + (n-1)*cellGap
+
+	heads := make([]string, len(t.periods))
+	for i, p := range t.periods {
+		heads[i] = styles.Dimmed.Render(head(p))
+	}
+	lines := []string{cells(strings.Repeat(" ", nameW), heads)}
+	for _, g := range t.groups {
+		lines = append(lines, g.lines(nameW, frame, func(rw row) []string {
+			ms := make([]string, len(t.periods))
+			for i, p := range t.periods {
+				ms[i] = meter(rw.cells, p, " in ", r)
+			}
+			return []string{cells(lead(rw.name, nameW), ms)}
+		})...)
+	}
+	return tableW, lines
 }
 
-// rows draws one line per window in width columns, its label labelW wide or less when the
-// terminal is narrow.
-func rows(ws []usage.Window, now time.Time, width, labelW int) []string {
-	labelW = max(0, min(labelW, width-gaps-percentW-resetW-minBar))
-	barW := min(maxBar, width-labelW-gaps-percentW-resetW)
+// narrow is a line per period under each row's name, for a terminal too narrow for the table.
+func narrow(t table, frame int, r rails) (int, []string) {
 	var lines []string
-	for _, w := range ws {
-		l := pad(shortLabel(w, labelW), labelW) + " "
-		if !w.Resets.IsZero() && !now.Before(w.Resets) {
-			lines = append(lines, l+styles.Dimmed.Render("reset passed, new reading pending"))
-			continue
+	for _, g := range t.groups {
+		lines = append(lines, g.lines(narrowNameW+narrowLabelW, frame, func(rw row) []string {
+			var out []string
+			for i, p := range t.periods {
+				name := strings.Repeat(" ", narrowNameW)
+				if i == 0 {
+					name = lead(rw.name, narrowNameW)
+				}
+				out = append(out, strings.TrimRight(name+styles.Dimmed.Render(pad(label(p), narrowLabelW))+meter(rw.cells, p, "  ", r), " "))
+			}
+			return out
+		})...)
+	}
+	return narrowW, lines
+}
+
+// names are the row names g shows, for sizing the name column.
+func (g group) names() []string {
+	switch g.state {
+	case ok:
+		names := make([]string, len(g.rows))
+		for i, rw := range g.rows {
+			names[i] = rw.name
 		}
-		row := l + bar(w.Percent, barW) + " " +
-			levelStyle(w.Percent).Render(fmt.Sprintf("%*s", percentW, percent(w.Percent)))
-		if !w.Resets.IsZero() {
-			row += " " + styles.Dimmed.Render(until(w.Resets.Sub(now)))
-		}
-		lines = append(lines, row)
+		return names
+	case signedOut, failed:
+		return []string{g.product}
+	}
+	return nil
+}
+
+// lines is the company's heading and what is under it. Anything but a row of meters starts in
+// column at, where the meters do.
+func (g group) lines(at, frame int, rows func(row) []string) []string {
+	heading := styles.Header.Render(g.company)
+	note := func(lead, text string) string {
+		return pad(lead, at-1) + " " + text
+	}
+	product := ansi.Truncate("  "+g.product, at-1, "…")
+	switch g.state {
+	case loading:
+		return []string{note(heading, styles.Spinner.Render(spinner[frame%len(spinner)])+styles.Dimmed.Render(" loading…"))}
+	case signedOut:
+		var signIn *usage.SignInError
+		errors.As(g.err, &signIn)
+		how := styles.Dimmed.Render("run ") + styles.Bold.Render(signIn.Command) + styles.Dimmed.Render(", then press r")
+		return []string{heading, note(product, how)}
+	case failed:
+		reason, _, _ := strings.Cut(g.err.Error(), "\n")
+		return []string{heading, note(product, styles.Dimmed.Render(reason))}
+	}
+	lines := []string{heading}
+	for _, rw := range g.rows {
+		lines = append(lines, rows(rw)...)
 	}
 	return lines
 }
 
-func label(w usage.Window) string {
-	switch {
-	case w.Scope == "" && w.Period == "":
-		return "limit"
-	case w.Scope == "":
-		return w.Period
-	case w.Period == "":
-		return w.Scope
-	}
-	return w.Scope + " " + w.Period
+// lead is a row's name, indented under its company and cut so a space follows it in w columns.
+func lead(name string, w int) string {
+	return pad(ansi.Truncate("  "+name, w-1, "…"), w)
 }
 
-// shortLabel fits a label in width, shortening the scope before the period so that two limits
-// of one scope stay told apart.
-func shortLabel(w usage.Window, width int) string {
-	l := label(w)
-	scopeW := width - ansi.StringWidth(w.Period) - 1
-	if ansi.StringWidth(l) <= width || w.Scope == "" || w.Period == "" || scopeW < 2 {
-		return ansi.Truncate(l, width, "…")
+// cells joins a line's cells into their columns after lead, and drops the padding at its end.
+func cells(lead string, cs []string) string {
+	padded := make([]string, len(cs))
+	for i, c := range cs {
+		padded[i] = pad(c, cellW)
 	}
-	return ansi.Truncate(w.Scope, scopeW, "…") + " " + w.Period
+	return strings.TrimRight(lead+strings.Join(padded, strings.Repeat(" ", cellGap)), " ")
+}
+
+// meter draws the period's cell, or a ghost rail when the row has no window that long. before
+// goes between the percent and the time left before the reset.
+func meter(cs map[string]cell, period, before string, r rails) string {
+	c, ok := cs[period]
+	if !ok {
+		return styles.Ghost.Render(strings.Repeat(r.ghost, barW))
+	}
+	figure := fmt.Sprintf("%*s", percentW, percent(c.percent))
+	s := bar(c.percent, r) + " " + percentStyle(c.percent).Render(figure)
+	if c.left > 0 {
+		s += styles.Dimmed.Render(before + until(c.left))
+	}
+	return s
+}
+
+func head(period string) string {
+	switch period {
+	case "5h":
+		return "5-HOUR"
+	}
+	return strings.ToUpper(period)
+}
+
+func label(period string) string {
+	switch period {
+	case "weekly":
+		return "wk"
+	}
+	return ansi.Truncate(period, narrowLabelW-1, "")
 }
 
 // bar fills with what is used. A limit used at all shows at least one cell, and one not used
-// up shows at least one empty cell, so the bar never reads as 0% or 100% when it isn't.
-func bar(pct float64, width int) string {
-	if width <= 0 {
-		return ""
-	}
-	b := progress.New(progress.WithoutPercentage(), progress.WithWidth(width), progress.WithFillCharacters('█', '░'))
-	b.FullColor = levelStyle(pct).GetForeground()
-	b.EmptyColor = styles.Dimmed.GetForeground()
-	cell := 1 / float64(width)
-	f := pct / 100
+// up shows at least one unused cell, so the bar never reads as 0% or 100% when it isn't.
+func bar(pct float64, r rails) string {
+	used := int(math.Round(pct / 100 * barW))
 	if pct > 0 {
-		f = max(f, cell)
+		used = max(used, 1)
 	}
 	if pct < 100 {
-		f = min(f, 1-cell)
+		used = min(used, barW-1)
 	}
-	return b.ViewAs(f)
+	var s string
+	if used > 0 {
+		s = levelStyle(pct).Render(strings.Repeat("━", used))
+	}
+	if used < barW {
+		s += styles.Track.Render(strings.Repeat(r.track, barW-used))
+	}
+	return s
 }
 
 // percent never rounds a limit used a little to 0%, or one nearly used up to 100%.
@@ -223,6 +329,13 @@ func percent(p float64) string {
 		return "99%"
 	}
 	return fmt.Sprintf("%.0f%%", p)
+}
+
+func percentStyle(p float64) lipgloss.Style {
+	if p == 0 {
+		return styles.Dimmed
+	}
+	return levelStyle(p)
 }
 
 // levelStyle colors by the figure percent prints, not the one behind it.
@@ -249,22 +362,6 @@ func until(d time.Duration) string {
 	return "<1m"
 }
 
-func ago(d time.Duration) string {
-	switch {
-	case d < time.Second:
-		return "just now"
-	case d < time.Minute:
-		return fmt.Sprintf("%ds ago", int(d/time.Second))
-	case d < time.Hour:
-		return fmt.Sprintf("%dm ago", int(d/time.Minute))
-	}
-	return fmt.Sprintf("%dh %dm ago", int(d/time.Hour), int(d%time.Hour/time.Minute))
-}
-
-func footer(layout string, width int) string {
-	return fit([]string{styles.Help.Render("r refresh · v layout: " + layout + " · q quit")}, width)
-}
-
 // fit joins lines, cutting any wider than width so the terminal never wraps one.
 func fit(lines []string, width int) string {
 	for i, l := range lines {
@@ -275,11 +372,4 @@ func fit(lines []string, width int) string {
 
 func pad(s string, width int) string {
 	return s + strings.Repeat(" ", max(0, width-ansi.StringWidth(s)))
-}
-
-func prefixed(prefix string, lines []string) []string {
-	for i, l := range lines {
-		lines[i] = prefix + l
-	}
-	return lines
 }

@@ -1,6 +1,6 @@
-// Package usage is the live `ctdev usage` screen: one block per AI provider with a bar for each
-// of its limits, refreshed every minute. Bubble Tea owns all the state; each read runs in its own
-// tea.Cmd.
+// Package usage is the live `ctdev usage` screen: a table of AI limits, a row per limit under
+// its company and a column per window length, refreshed every minute. Bubble Tea owns all the
+// state; each read runs in its own tea.Cmd.
 package usage
 
 import (
@@ -9,6 +9,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/ConnerTechnology/ctdev/ctdev/tui/styles"
 	"github.com/ConnerTechnology/ctdev/ctdev/usage"
 )
 
@@ -32,7 +33,7 @@ type Model struct {
 	clock     func() time.Time
 	providers []provider
 	width     int
-	layout    int
+	frame     int // which frame the loading spinner shows
 }
 
 // New returns the screen for providers. Quitting cancels ctx's child, which kills every read in
@@ -60,9 +61,9 @@ func (m *Model) now() time.Time { return m.clock().Round(0) }
 
 func (m *Model) Init() tea.Cmd { return tea.Batch(m.refresh(false), tick()) }
 
-// tick wakes the screen every second, to redraw ages and countdowns and start due reads. The
-// schedule itself is in wall-clock time, so a tick that comes late after a sleep catches up.
-// Tests replace it.
+// tick wakes the screen every second, to turn the spinner, redraw countdowns and start due
+// reads. The schedule itself is in wall-clock time, so a tick that comes late after a sleep
+// catches up. Tests replace it.
 var tick = func() tea.Cmd {
 	return tea.Tick(time.Second, func(time.Time) tea.Msg { return tickMsg{} })
 }
@@ -89,6 +90,7 @@ func (m *Model) refresh(now bool) tea.Cmd {
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tickMsg:
+		m.frame++
 		return m, tea.Batch(m.refresh(false), tick())
 	case readMsg:
 		p := &m.providers[msg.i]
@@ -106,8 +108,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "r":
 			return m, m.refresh(true)
-		case "v":
-			m.layout = (m.layout + 1) % len(layouts)
 		case "q", "esc", "ctrl+c":
 			m.cancel()
 			return m, tea.Quit
@@ -134,29 +134,31 @@ func settle(shown, next []usage.Window) []usage.Window {
 }
 
 func (m *Model) View() tea.View {
-	l := layouts[m.layout]
-	body := l.render(m.providers, m.now(), m.width)
-	v := tea.NewView(body + "\n\n" + footer(l.name, m.width))
+	r := plainRails
+	if styles.Colored() {
+		r = colorRails
+	}
+	v := tea.NewView(draw(buildTable(m.providers, m.now()), m.width, m.frame, r))
 	v.AltScreen = true
 	return v
 }
 
 // Reading is one provider's result, for RenderOnce.
 type Reading struct {
-	Name    string
+	usage.Provider
 	Windows []usage.Window
 	Err     error
 }
 
-// RenderOnce draws readings taken at now, for `ctdev usage --batch`.
+// RenderOnce draws readings taken at now, for `ctdev usage --batch`, which prints plain text.
 func RenderOnce(readings []Reading, now time.Time, width int) string {
 	now = now.Round(0)
 	ps := make([]provider, len(readings))
 	for i, r := range readings {
-		ps[i] = provider{Provider: usage.Provider{Product: r.Name}, windows: r.Windows, err: r.Err}
+		ps[i] = provider{Provider: r.Provider, windows: r.Windows, err: r.Err}
 		if r.Err == nil {
 			ps[i].at = now
 		}
 	}
-	return layouts[0].render(ps, now, width)
+	return draw(buildTable(ps, now), width, 0, plainRails)
 }

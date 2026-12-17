@@ -19,9 +19,9 @@ var usageCmd = &cobra.Command{
 	Short: "Show how much of your Claude, ChatGPT and Antigravity limits you have used",
 	Long: `Show how much of each AI subscription limit you have used, and when it resets.
 
-The screen reads the claude, codex and agy CLIs once a minute; r reads them now, v changes the
-layout and q quits. With --batch, or when output is not a terminal, it reads them once, prints
-the result and exits non-zero only if none could be read.`,
+The screen reads the claude, codex and agy CLIs once a minute; r reads them now and q quits.
+With --batch, or when output is not a terminal, it reads them once, prints the result and exits
+non-zero only if none could be read.`,
 	Args: cobra.NoArgs,
 	RunE: runUsage,
 }
@@ -60,7 +60,7 @@ func printUsage(ctx context.Context, providers []usage.Provider) error {
 	for i, p := range providers {
 		wg.Go(func() {
 			ws, err := p.Read(ctx)
-			readings[i] = tuiusage.Reading{Name: p.Product, Windows: ws, Err: err}
+			readings[i] = tuiusage.Reading{Provider: p, Windows: ws, Err: err}
 		})
 	}
 	wg.Wait()
