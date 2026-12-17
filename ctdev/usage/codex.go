@@ -11,6 +11,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -102,6 +103,10 @@ func decodeReply(line []byte) (json.RawMessage, error) {
 		return nil, fmt.Errorf("codex replied with something that is not JSON: %w", err)
 	}
 	if r.Error != nil {
+		// Signed out, codex says "codex account authentication required to read rate limits".
+		if strings.Contains(r.Error.Message, "authentication required") {
+			return nil, &SignInError{Command: "codex login"}
+		}
 		return nil, fmt.Errorf("codex: %s", r.Error.Message)
 	}
 	return r.Result, nil

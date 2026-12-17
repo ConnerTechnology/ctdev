@@ -28,7 +28,7 @@ type fake struct {
 }
 
 func (f *fake) provider() usage.Provider {
-	return usage.Provider{Name: f.name, Read: func(ctx context.Context) ([]usage.Window, error) {
+	return usage.Provider{Product: f.name, Read: func(ctx context.Context) ([]usage.Window, error) {
 		f.calls++
 		f.ctx = ctx
 		return f.ws, f.err

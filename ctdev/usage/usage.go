@@ -30,18 +30,29 @@ type Window struct {
 
 // Provider is one vendor whose limits can be read.
 type Provider struct {
-	Name string
-	Read func(context.Context) ([]Window, error)
+	// Company is who sells the subscription, the heading its limits are shown under.
+	Company string
+	// Product names the limits whose Window has no Scope.
+	Product string
+	Read    func(context.Context) ([]Window, error)
 }
 
 // Providers returns every provider, in the order they are shown.
 func Providers() []Provider {
 	return []Provider{
-		{Name: "Claude", Read: limited(readClaude)},
-		{Name: "ChatGPT", Read: limited(readCodex)},
-		{Name: "Antigravity", Read: limited(readGemini)},
+		{Company: "Anthropic", Product: "Claude", Read: limited(readClaude)},
+		{Company: "OpenAI", Product: "ChatGPT", Read: limited(readCodex)},
+		{Company: "Antigravity", Product: "Antigravity", Read: limited(readGemini)},
 	}
 }
+
+// SignInError is a read that failed because the CLI is signed out, so no retry helps until
+// the operator runs Command.
+type SignInError struct {
+	Command string
+}
+
+func (e *SignInError) Error() string { return "signed out: run " + e.Command }
 
 const timeout = 30 * time.Second
 

@@ -23,6 +23,9 @@ func readClaude(ctx context.Context) ([]Window, error) {
 	return parseClaude(out)
 }
 
+// claudeSignIn is how Claude Code says to sign in: "Not logged in · Please run /login".
+var claudeSignIn = &SignInError{Command: "claude then /login"}
+
 type claudeLine struct {
 	UsageReport *struct {
 		RateLimits *struct {
@@ -76,8 +79,15 @@ func parseClaude(out []byte) ([]Window, error) {
 	if ws := claudeTextWindows(text, time.Now()); len(ws) > 0 {
 		return ws, nil
 	}
+	if strings.Contains(failure, "Not logged in") {
+		return nil, claudeSignIn
+	}
 	if failure != "" {
 		return nil, fmt.Errorf("claude: %s", lastLine(failure))
+	}
+	// Signed out, /usage still succeeds but prints only the session's cost, with no report.
+	if !reported && text != "" {
+		return nil, claudeSignIn
 	}
 	if !reported {
 		return nil, errors.New("claude printed no usage report")

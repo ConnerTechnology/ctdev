@@ -63,7 +63,7 @@ func cards(ps []provider, now time.Time, width int) string {
 func compact(ps []provider, now time.Time, width int) string {
 	nameW := 0
 	for _, p := range ps {
-		nameW = max(nameW, ansi.StringWidth(p.Name))
+		nameW = max(nameW, ansi.StringWidth(p.Product))
 	}
 	rowW, labelW := width-nameW-2, labelWidth(ps)
 	barsW := rowW
@@ -81,7 +81,7 @@ func compact(ps []provider, now time.Time, width int) string {
 		default:
 			rs = append([]string{st}, rs...)
 		}
-		name := styles.Bold.Render(pad(p.Name, nameW)) + "  "
+		name := styles.Bold.Render(pad(p.Product, nameW)) + "  "
 		lines = append(lines, prefixed(name, append(p.problem(), rs...))...)
 	}
 	return fit(lines, width)
@@ -96,7 +96,7 @@ const (
 
 // heading is the provider's name and its reading's status, on two lines when one can't hold both.
 func heading(p provider, now time.Time, width int) []string {
-	name, s := styles.Header.Render(p.Name), status(p, now)
+	name, s := styles.Header.Render(p.Product), status(p, now)
 	switch {
 	case s == "":
 		return []string{name}

@@ -1,6 +1,11 @@
 package usage
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -205,6 +210,56 @@ func TestParseGemini(t *testing.T) {
 		})
 	}
 }
+
+// The fixtures are what each CLI printed, signed out, run as its reader runs it with an empty
+// home directory.
+func TestSignedOut(t *testing.T) {
+	fixture := func(name string) []byte {
+		b, err := os.ReadFile(filepath.Join("testdata", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	agyExit := errors.New("exit status 1")
+	for _, tt := range []struct {
+		name    string
+		read    func() ([]Window, error)
+		command string
+	}{
+		{"claude /usage", func() ([]Window, error) { return parseClaude(fixture("claude-signed-out.jsonl")) }, "claude then /login"},
+		{"claude model turn", func() ([]Window, error) { return parseClaude(fixture("claude-not-logged-in.jsonl")) }, "claude then /login"},
+		{"codex", func() ([]Window, error) { return parseCodex(bytes.TrimSpace(fixture("codex-signed-out.jsonl"))) }, "codex login"},
+		{"agy", func() ([]Window, error) {
+			return nil, geminiFailure(runError(context.Background(), "agy", agyExit, string(fixture("agy-signed-out.stderr"))))
+		}, "agy"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ws, err := tt.read()
+			var signIn *SignInError
+			if !errors.As(err, &signIn) || ws != nil {
+				t.Fatalf("got %+v, %v; want a SignInError", ws, err)
+			}
+			if signIn.Command != tt.command {
+				t.Errorf("command = %q, want %q", signIn.Command, tt.command)
+			}
+		})
+	}
+
+	// Other failures are not a sign-in.
+	for _, err := range []error{
+		mustFail(parseClaude([]byte("Error: something went wrong\n"))),
+		mustFail(parseCodex([]byte(`{"id":2,"error":{"code":-32600,"message":"Example error"}}`))),
+		geminiFailure(runError(context.Background(), "agy", agyExit, "Error: Example failure")),
+	} {
+		var signIn *SignInError
+		if errors.As(err, &signIn) {
+			t.Errorf("%v should not be a SignInError", err)
+		}
+	}
+}
+
+func mustFail(_ []Window, err error) error { return err }
 
 func checkParse(t *testing.T, got []Window, err error, want []Window, wantErr string) {
 	t.Helper()

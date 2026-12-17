@@ -60,7 +60,7 @@ func printUsage(ctx context.Context, providers []usage.Provider) error {
 	for i, p := range providers {
 		wg.Go(func() {
 			ws, err := p.Read(ctx)
-			readings[i] = tuiusage.Reading{Name: p.Name, Windows: ws, Err: err}
+			readings[i] = tuiusage.Reading{Name: p.Product, Windows: ws, Err: err}
 		})
 	}
 	wg.Wait()

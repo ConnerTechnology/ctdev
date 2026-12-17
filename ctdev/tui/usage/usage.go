@@ -153,7 +153,7 @@ func RenderOnce(readings []Reading, now time.Time, width int) string {
 	now = now.Round(0)
 	ps := make([]provider, len(readings))
 	for i, r := range readings {
-		ps[i] = provider{Provider: usage.Provider{Name: r.Name}, windows: r.Windows, err: r.Err}
+		ps[i] = provider{Provider: usage.Provider{Product: r.Name}, windows: r.Windows, err: r.Err}
 		if r.Err == nil {
 			ps[i].at = now
 		}

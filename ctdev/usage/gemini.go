@@ -12,9 +12,18 @@ import (
 func readGemini(ctx context.Context) ([]Window, error) {
 	out, err := output(ctx, "agy", "--log-file", "/dev/null", "usage", "--json")
 	if err != nil {
-		return nil, err
+		return nil, geminiFailure(err)
 	}
 	return parseGemini(out)
+}
+
+// geminiFailure tells a signed-out agy from other failures. It exits 1 and prints "Error:
+// Please sign in to view account usage. Launch the CLI without arguments to sign in."
+func geminiFailure(err error) error {
+	if strings.Contains(err.Error(), "Please sign in") {
+		return &SignInError{Command: "agy"}
+	}
+	return err
 }
 
 type geminiReply struct {
