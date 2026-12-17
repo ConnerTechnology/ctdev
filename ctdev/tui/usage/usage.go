@@ -138,7 +138,8 @@ func (m *Model) View() tea.View {
 	if styles.Colored() {
 		r = colorRails
 	}
-	v := tea.NewView(draw(buildTable(m.providers, m.now()), m.width, m.frame, r))
+	body := draw(buildTable(m.providers, m.now()), m.width, m.frame, r)
+	v := tea.NewView(body + "\n\n" + fit([]string{styles.Help.Render("r refresh · q quit")}, m.width))
 	v.AltScreen = true
 	return v
 }

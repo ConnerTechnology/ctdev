@@ -212,8 +212,8 @@ func TestLoading(t *testing.T) {
 			t.Errorf("view lacks %q:\n%s", want, v)
 		}
 	}
-	if title := line(v, "ctdev usage"); title != "ctdev usage" {
-		t.Errorf("before any answer the title stands alone: %q", title)
+	if !strings.HasPrefix(v, "ctdev usage\n\nAnthropic") {
+		t.Errorf("before any answer the title stands alone, with no column heads:\n%s", v)
 	}
 	m.Update(tickMsg{})
 	if v := view(m); !strings.Contains(v, "⠙ loading…") {
@@ -407,6 +407,9 @@ func TestRenderOnce(t *testing.T) {
 		if !strings.Contains(v, want) {
 			t.Errorf("view lacks %q:\n%s", want, v)
 		}
+	}
+	if strings.Contains(v, "q quit") {
+		t.Errorf("printed once, there are no keys to name:\n%s", v)
 	}
 }
 

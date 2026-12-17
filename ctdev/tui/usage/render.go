@@ -148,9 +148,7 @@ func draw(t table, width, frame int, r rails) string {
 	if layoutW > width {
 		layoutW, body = narrow(t, frame, r)
 	}
-	lines := append([]string{title(t, min(layoutW, width)), ""}, body...)
-	lines = append(lines, "", styles.Help.Render("r refresh · q quit"))
-	return fit(lines, width)
+	return fit(append([]string{title(t, min(layoutW, width)), ""}, body...), width)
 }
 
 func title(t table, width int) string {
@@ -177,11 +175,14 @@ func wide(t table, frame int, r rails) (int, []string) {
 	n := max(1, len(t.periods))
 	tableW := nameW + n*cellW + (n-1)*cellGap
 
-	heads := make([]string, len(t.periods))
-	for i, p := range t.periods {
-		heads[i] = styles.Dimmed.Render(head(p))
+	var lines []string
+	if len(t.periods) > 0 {
+		heads := make([]string, len(t.periods))
+		for i, p := range t.periods {
+			heads[i] = styles.Dimmed.Render(head(p))
+		}
+		lines = append(lines, cells(strings.Repeat(" ", nameW), heads))
 	}
-	lines := []string{cells(strings.Repeat(" ", nameW), heads)}
 	for _, g := range t.groups {
 		lines = append(lines, g.lines(nameW, frame, func(rw row) []string {
 			ms := make([]string, len(t.periods))
