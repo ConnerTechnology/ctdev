@@ -22,6 +22,13 @@ var (
 	Bright = lipgloss.Color("#f0f6fc")
 )
 
+// track is the unused part of a meter, and ghost the rail drawn where there is no meter at all,
+// fainter still so it reads as absent. Both sit close to the background, so they flip with it too.
+var (
+	track = lipgloss.Color("#484f58")
+	ghost = lipgloss.Color("#21262d")
+)
+
 // fixedBright is an always-light foreground for self-contained dark chips (the
 // cursor bar and the danger badge) so they stay legible on either theme — these
 // must NOT follow the adaptive Bright, which goes near-black on light terminals.
@@ -67,6 +74,12 @@ var (
 
 	StatusBar lipgloss.Style
 	Help      lipgloss.Style
+
+	// Track is a meter's unused cells; Ghost is a rail standing in for a meter that doesn't exist.
+	Track lipgloss.Style
+	Ghost lipgloss.Style
+	// Spinner is the frame of a busy indicator.
+	Spinner lipgloss.Style
 )
 
 func init() { rebuild() }
@@ -83,6 +96,9 @@ func Disable() {
 	rebuild()
 }
 
+// Colored reports whether styles draw color, which is all that tells some glyphs apart.
+func Colored() bool { return !noColor }
+
 // Enable restores colored styles after Disable (used by tests to avoid leaking
 // plain-mode state across test cases).
 func Enable() {
@@ -97,6 +113,8 @@ func SetDarkBackground(isDark bool) {
 	ld := lipgloss.LightDark(isDark)
 	Subtle = ld(lipgloss.Color("#57606a"), lipgloss.Color("#8b949e"))
 	Bright = ld(lipgloss.Color("#1f2328"), lipgloss.Color("#f0f6fc"))
+	track = ld(lipgloss.Color("#afb8c1"), lipgloss.Color("#484f58"))
+	ghost = ld(lipgloss.Color("#d8dee4"), lipgloss.Color("#21262d"))
 	rebuild()
 }
 
@@ -145,6 +163,10 @@ func rebuild() {
 		PaddingTop(1)
 
 	Help = lipgloss.NewStyle().Foreground(Subtle)
+
+	Track = lipgloss.NewStyle().Foreground(track)
+	Ghost = lipgloss.NewStyle().Foreground(ghost)
+	Spinner = lipgloss.NewStyle().Foreground(Blue)
 }
 
 // rebuildPlain is the colorless twin of rebuild. Selection and badges keep
@@ -183,6 +205,10 @@ func rebuildPlain() {
 		PaddingTop(1)
 
 	Help = plain
+
+	Track = plain
+	Ghost = plain
+	Spinner = plain
 }
 
 // Label styles the label half of a label/value pair at the given column width.

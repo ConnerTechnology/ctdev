@@ -8,11 +8,11 @@ import (
 	"time"
 )
 
-// configureProcessGroup puts the child in its own process group and kills the
+// ConfigureProcessGroup puts the child in its own process group and kills the
 // entire group on context cancellation. Without this, cancelling a shell
 // command whose stdout is a bytes.Buffer leaves grandchildren holding the pipe
 // open until they finish on their own.
-func configureProcessGroup(cmd *exec.Cmd) {
+func ConfigureProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		if cmd.Process == nil {

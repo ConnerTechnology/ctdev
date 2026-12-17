@@ -4,4 +4,4 @@ package sysutil
 
 import "os/exec"
 
-func configureProcessGroup(*exec.Cmd) {}
+func ConfigureProcessGroup(*exec.Cmd) {}
