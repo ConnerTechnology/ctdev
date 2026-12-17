@@ -53,7 +53,9 @@ type cell struct {
 }
 
 func buildTable(ps []provider, now time.Time) table {
-	var t table
+	// Every provider has a 5-hour and a weekly window, so both columns stand from the first
+	// frame and the table keeps its shape while the readings come in.
+	t := table{periods: []string{"5h", "weekly"}}
 	var held, current bool
 	for _, p := range ps {
 		g := group{company: p.Company, product: p.Product, err: p.err}
@@ -172,17 +174,14 @@ func wide(t table, frame int, r rails) (int, []string) {
 			nameW = max(nameW, 2+ansi.StringWidth(n)+2)
 		}
 	}
-	n := max(1, len(t.periods))
+	n := len(t.periods)
 	tableW := nameW + n*cellW + (n-1)*cellGap
 
-	var lines []string
-	if len(t.periods) > 0 {
-		heads := make([]string, len(t.periods))
-		for i, p := range t.periods {
-			heads[i] = styles.Dimmed.Render(head(p))
-		}
-		lines = append(lines, cells(strings.Repeat(" ", nameW), heads))
+	heads := make([]string, n)
+	for i, p := range t.periods {
+		heads[i] = styles.Dimmed.Render(head(p))
 	}
+	lines := []string{cells(strings.Repeat(" ", nameW), heads)}
 	for _, g := range t.groups {
 		lines = append(lines, g.lines(nameW, frame, func(rw row) []string {
 			ms := make([]string, len(t.periods))
