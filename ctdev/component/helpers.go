@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ConnerTechnology/ctdev/ctdev/platform"
 	"github.com/ConnerTechnology/ctdev/ctdev/sysutil"
 )
 
@@ -83,6 +84,35 @@ func SimplePackageUninstaller(name string) func(context.Context, ExecOpts) error
 		o := execOpts(opts)
 		fmt.Fprintf(opts.Stdout, "Removing %s...\n", name)
 		return sysutil.RemovePackage(ctx, o, name)
+	}
+}
+
+// SimpleCaskInstaller and SimpleCaskUninstaller are for a macOS-only component
+// named after its Homebrew cask.
+func SimpleCaskInstaller(name string) func(context.Context, ExecOpts) error {
+	return func(ctx context.Context, opts ExecOpts) error {
+		if platform.Detect().OS != platform.MacOS {
+			return ErrUnsupportedOS
+		}
+		o := execOpts(opts)
+		if !opts.Force && alreadyInstalled(name) {
+			fmt.Fprintf(opts.Stdout, "%s already installed\n", name)
+			return nil
+		}
+		fmt.Fprintf(opts.Stdout, "Installing %s...\n", name)
+		return sysutil.BrewCaskInstallVerified(ctx, o, name,
+			func() bool { return alreadyInstalled(name) })
+	}
+}
+
+func SimpleCaskUninstaller(name string) func(context.Context, ExecOpts) error {
+	return func(ctx context.Context, opts ExecOpts) error {
+		if platform.Detect().OS != platform.MacOS {
+			return ErrUnsupportedOS
+		}
+		o := execOpts(opts)
+		fmt.Fprintf(opts.Stdout, "Removing %s...\n", name)
+		return sysutil.BrewCaskRemove(ctx, o, name)
 	}
 }
 
