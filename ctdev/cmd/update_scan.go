@@ -53,6 +53,7 @@ func scanAll(ctx context.Context) ([]checklist.UpdateItem, error) {
 		{"terraform", scanTerraform},
 		{"ctops", scanCTops},
 		{"tlaplus", scanTLAPlus},
+		{"zed", scanZed},
 	}
 
 	for _, r := range gitRepos() {
@@ -312,6 +313,7 @@ var managedCasks = map[string]string{
 	"tradingview":                   "tradingview",
 	"visual-studio-code":            "vscode",
 	"yaak":                          "yaak",
+	"zed":                           "zed",
 	"font-fira-code-nerd-font":      "fonts",
 	"font-jetbrains-mono-nerd-font": "fonts",
 }
@@ -771,6 +773,23 @@ func scanCTops(ctx context.Context) ([]checklist.UpdateItem, error) {
 		return nil, nil
 	}
 	return []checklist.UpdateItem{{Name: "ctops", Source: "cli", CurrentVer: current, NewVer: latest}}, nil
+}
+
+// scanZed covers upstream's install.sh on Linux; the installed version is ""
+// anywhere else, where brew or Nix updates Zed.
+func scanZed(ctx context.Context) ([]checklist.UpdateItem, error) {
+	current, err := component.ZedInstalledVersion(ctx)
+	if err != nil || current == "" {
+		return nil, err
+	}
+	latest, err := sysutil.GitHubLatestVersion(ctx, "zed-industries/zed")
+	if err != nil {
+		return nil, fmt.Errorf("check latest zed: %w", err)
+	}
+	if !versionNewer(latest, current) {
+		return nil, nil
+	}
+	return []checklist.UpdateItem{{Name: "zed", Source: "cli", CurrentVer: current, NewVer: latest}}, nil
 }
 
 // scanTLAPlus offers the TLA+ tools when the installed jar is older than the

@@ -28,7 +28,7 @@ func TestRunComponentDeclaresNixOSComponents(t *testing.T) {
 	cfg := saveTestNixConfig(t)
 	ctx := context.Background()
 	opts := ExecOpts{Stdout: io.Discard}
-	names := []string{"gh", "tailscale", "zsh"}
+	names := []string{"gh", "tailscale", "zed", "zsh"}
 
 	for _, name := range names {
 		c := *FindByName(name)
@@ -52,7 +52,7 @@ func TestRunComponentDeclaresNixOSComponents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"    gh\n", "services.tailscale.enable = true;", "programs.zsh.enable = true;",
+	for _, want := range []string{"    gh\n", "    zed-editor\n", "services.tailscale.enable = true;", "programs.zsh.enable = true;",
 		"users.users.example-user.shell = lib.mkDefault pkgs.zsh;"} {
 		if !strings.Contains(string(module), want) {
 			t.Errorf("generated module is missing %q:\n%s", want, module)

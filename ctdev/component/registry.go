@@ -96,6 +96,8 @@ var Registry = []Component{
 	{Name: "vscode", Description: "Visual Studio Code", Category: CategoryDesktop, SupportedOS: []OS{OSAny}, DetectCmd: "code", DetectApps: []string{"/Applications/Visual Studio Code.app"}, GoInstall: vscodeInstall, GoUninstall: vscodeUninstall, Tags: []string{"editor", "ide"}},
 	{Name: "weston", Description: "Weston Wayland compositor", Category: CategorySystem, SupportedOS: []OS{OSLinux}, GoInstall: SimplePackageInstaller("weston"), GoUninstall: SimplePackageUninstaller("weston"), Tags: []string{"wayland", "compositor"}},
 	{Name: "yaak", Description: "Yaak API client for REST, GraphQL and gRPC", Category: CategoryDesktop, SupportedOS: []OS{OSMacOS}, DetectApps: []string{"/Applications/Yaak.app"}, GoInstall: SimpleCaskInstaller("yaak"), GoUninstall: SimpleCaskUninstaller("yaak"), Tags: []string{"api", "http", "rest"}},
+	{Name: "zed", Description: "Zed code editor", Category: CategoryDesktop, SupportedOS: []OS{OSMacOS, OSLinux}, Detect: zedInstalled, Root: RootNever, GoInstall: zedInstall, GoUninstall: zedUninstall, Tags: []string{"editor", "ide"},
+		Nix: &nixos.Decl{Packages: []string{"zed-editor"}}},
 	{Name: "zoxide", Description: "Smarter cd that learns your directories", Category: CategoryCLI, SupportedOS: []OS{OSAny}, GoInstall: SimplePackageInstaller("zoxide"), GoUninstall: SimplePackageUninstaller("zoxide"), Tags: []string{"cd", "shell"}},
 	{Name: "zsh", Description: "Zsh, Oh My Zsh, Pure prompt, plugins", Category: CategoryRuntime, SupportedOS: []OS{OSAny}, Detect: zshInstalled, GoInstall: zshInstall, GoUninstall: zshUninstall, Tags: []string{"shell", "ohmyzsh"},
 		Nix: &nixos.Decl{Settings: []string{"programs.zsh.enable = true;", "users.users.{user}.shell = lib.mkDefault pkgs.zsh;"}}},
