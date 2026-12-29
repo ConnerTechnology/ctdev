@@ -51,6 +51,7 @@ func TestUpdateNeedsRoot(t *testing.T) {
 		{"docker stacks can rebuild as root", []checklist.UpdateItem{{Source: "docker", Name: "pihole"}}, true},
 		{"cli tools install into /usr/local/bin", []checklist.UpdateItem{{Source: "cli", Name: "helm"}}, true},
 		{"tlaplus replaces its jar in $HOME", []checklist.UpdateItem{{Source: "cli", Name: "tlaplus"}}, false},
+		{"zed updates in $HOME", []checklist.UpdateItem{{Source: "cli", Name: "zed"}}, false},
 		{"go runtime replaces /usr/local/go", []checklist.UpdateItem{{Source: "runtime", Name: "go"}}, true},
 		{"bun upgrades in $HOME", []checklist.UpdateItem{{Source: "runtime", Name: "bun"}}, false},
 		{"rbenv stays in $HOME", []checklist.UpdateItem{{Source: "runtime", Name: "ruby"}}, false},

@@ -116,6 +116,31 @@ func SimpleCaskUninstaller(name string) func(context.Context, ExecOpts) error {
 	}
 }
 
+// runInstallScript downloads a vendor's install script from url and runs it
+// with shell, adding env to its environment. name is the vendor's, for errors.
+func runInstallScript(ctx context.Context, o sysutil.Opts, name, url, shell string, env []string) error {
+	if o.DryRun {
+		fmt.Fprintf(o.Stdout, "[dry-run] download and run %s\n", url)
+		return nil
+	}
+	// Finish the download before running any of it. Even a failed transfer
+	// can leave a prefix that the shell would interpret as a valid program, and
+	// a failed download must not look like a successful update.
+	dir, err := os.MkdirTemp("", "ctdev-install-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	script := filepath.Join(dir, "install.sh")
+	if err := sysutil.Run(ctx, o, "curl", "-fsSL", "-o", script, url); err != nil {
+		return fmt.Errorf("download %s installer: %w", name, err)
+	}
+	if err := sysutil.RunEnv(ctx, o, env, shell, script); err != nil {
+		return fmt.Errorf("run %s installer: %w", name, err)
+	}
+	return nil
+}
+
 // deployOrDryRun deploys an embedded config file, or reports it under --dry-run.
 func deployOrDryRun(o sysutil.Opts, srcEmbed, dst string) error {
 	if o.DryRun {
