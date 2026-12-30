@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/ConnerTechnology/ctdev/ctdev/managed"
 	"github.com/ConnerTechnology/ctdev/ctdev/profile"
 	"github.com/spf13/cobra"
 )
@@ -14,12 +15,45 @@ func init() {
 	rootCmd.AddCommand(newProfileCmd())
 }
 
+func addProfileInputs(cmd *cobra.Command) {
+	cmd.Long += `
+
+Pass --profiles-dir with assignment files, or --managed and --machine to
+read assignments from a catalog. Both forms require an explicit --target.
+These read-only commands ignore CTDEV_MANAGED and CTDEV_MACHINE.`
+	cmd.Flags().String("profiles-dir", "", "directory containing shared profile files")
+	cmd.Flags().String("managed", "", "managed machine catalog file")
+	cmd.Flags().String("machine", "", "machine name in the catalog")
+	_ = cmd.MarkFlagRequired("target")
+}
+
+func profileInputs(cmd *cobra.Command, target string, args []string) (string, []string, error) {
+	f := cmd.Flags()
+	if f.Changed("managed") || f.Changed("machine") {
+		path, _ := f.GetString("managed")
+		machine, _ := f.GetString("machine")
+		if path == "" || machine == "" || f.Changed("profiles-dir") || len(args) != 0 {
+			return "", nil, fmt.Errorf("use --managed FILE and --machine NAME without --profiles-dir or assignment files")
+		}
+		catalog, err := managed.Open(path, machine)
+		if err != nil {
+			return "", nil, err
+		}
+		return catalog.Inputs(target)
+	}
+	dir, _ := f.GetString("profiles-dir")
+	if dir == "" || len(args) == 0 {
+		return "", nil, fmt.Errorf("provide --profiles-dir and assignment files, or --managed and --machine")
+	}
+	return dir, args, nil
+}
+
 func newProfileCmd() *cobra.Command {
 	group := &cobra.Command{Use: "profile", Short: "Inspect and render declarative component profiles"}
-	var target, profilesDir string
+	var target string
 	var asJSON bool
 	resolve := &cobra.Command{
-		Use:   "resolve ASSIGNMENT.toml [ASSIGNMENT.toml...]",
+		Use:   "resolve [ASSIGNMENT.toml...]",
 		Short: "List the components a target requires and why",
 		Long: `Combine the given TOML assignments and their profiles for one target.
 This reads local files only. It does not inspect or change the target machine.
@@ -34,12 +68,12 @@ Each component appears once, with direct sources and the components that
 require it. An unsupported component or dependency fails the entire request.`,
 		Example: "  ctdev profile resolve --target nixos --profiles-dir profiles ctdev.toml home.ctdev.toml\n" +
 			"  ctdev profile resolve --target macos --profiles-dir profiles --json laptop.toml",
-		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if profilesDir == "" {
-				return fmt.Errorf("--profiles-dir must name a directory")
+			dir, files, err := profileInputs(cmd, target, args)
+			if err != nil {
+				return err
 			}
-			result, err := profile.Resolve(target, profilesDir, args)
+			result, err := profile.Resolve(target, dir, files)
 			if err != nil {
 				return err
 			}
@@ -63,18 +97,16 @@ require it. An unsupported component or dependency fails the entire request.`,
 		},
 	}
 	resolve.Flags().StringVar(&target, "target", "", "target platform (nixos or macos)")
-	resolve.Flags().StringVar(&profilesDir, "profiles-dir", "", "directory containing shared profile files")
 	resolve.Flags().BoolVar(&asJSON, "json", false, "print the resolved components and their sources as JSON")
-	_ = resolve.MarkFlagRequired("target")
-	_ = resolve.MarkFlagRequired("profiles-dir")
+	addProfileInputs(resolve)
 	group.AddCommand(resolve, newProfileRenderCmd())
 	return group
 }
 
 func newProfileRenderCmd() *cobra.Command {
-	var target, username, profilesDir string
+	var target, username string
 	render := &cobra.Command{
-		Use:   "render ASSIGNMENT.toml [ASSIGNMENT.toml...]",
+		Use:   "render [ASSIGNMENT.toml...]",
 		Short: "Print a NixOS module for the selected components",
 		Long: `Resolve the same local TOML files as ctdev profile resolve and write
 the complete NixOS module to stdout. The login comes from --user, even when
@@ -84,15 +116,15 @@ or underscore and contain only lowercase letters, digits, underscores or hyphens
 The command does not install components, edit files or activate the system.
 Validation errors leave stdout empty.`,
 		Example: "  ctdev profile render --target nixos --user example --profiles-dir profiles workstation.toml",
-		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if target != "nixos" {
 				return fmt.Errorf("profile render requires --target nixos")
 			}
-			if profilesDir == "" {
-				return fmt.Errorf("--profiles-dir must name a directory")
+			dir, files, err := profileInputs(cmd, target, args)
+			if err != nil {
+				return err
 			}
-			module, err := profile.RenderNixOS(profilesDir, args, username)
+			module, err := profile.RenderNixOS(dir, files, username)
 			if err != nil {
 				return err
 			}
@@ -102,9 +134,7 @@ Validation errors leave stdout empty.`,
 	}
 	render.Flags().StringVar(&target, "target", "", "target platform (nixos only)")
 	render.Flags().StringVar(&username, "user", "", "login name on the target system")
-	render.Flags().StringVar(&profilesDir, "profiles-dir", "", "directory containing shared profile files")
-	_ = render.MarkFlagRequired("target")
+	addProfileInputs(render)
 	_ = render.MarkFlagRequired("user")
-	_ = render.MarkFlagRequired("profiles-dir")
 	return render
 }

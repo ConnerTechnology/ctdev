@@ -42,14 +42,14 @@ func cancelToClean(err error) error {
 // On cancel the reader goroutine stays blocked on the shared scanner; that's
 // fine because a cancelled prompt always unwinds to process exit.
 func readLineCtx(ctx context.Context) (line string, ok bool) {
+	return scanLineCtx(ctx, stdinScanner)
+}
+
+func scanLineCtx(ctx context.Context, scanner *bufio.Scanner) (line string, ok bool) {
 	type res struct {
 		line string
 		ok   bool
 	}
-	// Snapshot the scanner on the caller's goroutine: a cancel-leaked reader
-	// must not touch the package var concurrently with anyone reassigning it
-	// (the race detector flags exactly that in tests that swap stdinScanner).
-	scanner := stdinScanner
 	ch := make(chan res, 1)
 	go func() {
 		if scanner.Scan() {

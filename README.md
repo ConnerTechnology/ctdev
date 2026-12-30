@@ -102,6 +102,51 @@ example above. The login is always explicit, so you can render for another
 machine. Edit the TOML and render again to make changes. Rendering leaves
 files and the running system untouched. If validation fails, stdout stays empty.
 
+## Propose a managed install or uninstall
+
+Use a trusted local checkout to decide which machines should receive a
+component. A catalog binds each machine to its assignment files. For example,
+save this as `catalog.toml` next to the `profiles/` directory above.
+
+```toml
+profiles_dir = "profiles"
+
+[machines.example]
+target = "nixos"
+instance = "workstation.toml"
+deployment = "example.toml"
+```
+
+Create `example.toml` with `components = []`. Paths are relative to the
+catalog directory. Each machine needs its own deployment file. Machines
+can share an instance file, or omit it when there is no common configuration.
+Register all consumers so the preview can validate and report their changes.
+
+```sh
+ctdev install zed --managed catalog.toml --machine example --dry-run --scope deployment
+ctdev uninstall gh --managed catalog.toml --machine example --dry-run --scope profile:development
+ctdev profile resolve --managed catalog.toml --machine example --target nixos
+```
+
+Choose `deployment` for this machine, `instance` for all deployments sharing
+that assignment, or `profile:NAME` for an assigned profile. By default the
+edit changes the common list. Add `--platform-only` to edit the selected
+machine's platform section. Removing a direct selection keeps any component
+still required by another source or dependency. If a list contains comments
+inside its brackets, edit that list manually to preserve the comments.
+
+In a terminal, omit `--scope` to choose from the available scopes. Review
+the diff and affected machines before confirming. Batch and noninteractive
+runs require an explicit scope and write immediately unless you pass
+`--dry-run`. The edit only changes TOML. Review and commit it through your
+repository's normal process, including any regenerated NixOS modules.
+
+On a build with `--managed` in `ctdev install --help`, you can set
+`CTDEV_MANAGED` to the absolute catalog path for install and uninstall.
+`CTDEV_MACHINE` defaults to the hostname. Explicit flags take precedence.
+Older releases may ignore the environment variables and install locally.
+Use explicit flags if you're unsure which binary is on PATH.
+
 ## What it does to a device
 
 ctdev runs as you and escalates with `sudo` only for the steps that need it: a

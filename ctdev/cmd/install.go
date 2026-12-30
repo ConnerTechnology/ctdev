@@ -22,10 +22,14 @@ var installCmd = &cobra.Command{
 }
 
 func init() {
+	addManagedFlags(installCmd)
 	rootCmd.AddCommand(installCmd)
 }
 
 func runInstall(cmd *cobra.Command, args []string) error {
+	if managedRequested(cmd) {
+		return editManaged(cmd, args, true)
+	}
 	var requested []string
 	var installedBefore map[string]bool
 	batch := isBatchMode()

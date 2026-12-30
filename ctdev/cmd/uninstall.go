@@ -23,10 +23,14 @@ var uninstallCmd = &cobra.Command{
 }
 
 func init() {
+	addManagedFlags(uninstallCmd)
 	rootCmd.AddCommand(uninstallCmd)
 }
 
 func runUninstall(cmd *cobra.Command, args []string) error {
+	if managedRequested(cmd) {
+		return editManaged(cmd, args, false)
+	}
 	var selected []string
 	p := platform.Detect()
 
