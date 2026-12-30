@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,13 +31,21 @@ var updateCmd = &cobra.Command{
 	Short: "Update system packages and components",
 	Long: "Check for and install available updates across system packages, components, and runtimes.\n\n" +
 		"Positional component names only narrow which APT keys --refresh-keys refreshes " +
-		"(e.g. 'ctdev update --refresh-keys vscode'); they don't filter the update scan.",
-	RunE: runUpdate,
+		"(e.g. 'ctdev update --refresh-keys vscode'); they don't filter the update scan.\n\n" +
+		"With --managed or CTDEV_MANAGED, fetch the approved NixOS profile from origin/main.\n" +
+		"Select the profile to record a local request only. No commands are sent to the host.\n" +
+		"Non-interactive managed runs preview only unless you pass --yes.\n" +
+		"--check and --dry-run preview only. They use cached package indexes and tool\n" +
+		"tracking refs. Profile checks always require a reachable origin/main.",
+	Example: "  ctdev update --managed catalog.toml --machine example --profile-only --check",
+	RunE:    runUpdate,
 }
 
 func init() {
-	updateCmd.Flags().BoolVarP(&flagYes, "yes", "y", false, "skip confirmation (install all updates)")
-	updateCmd.Flags().BoolVar(&flagCheck, "check", false, "list available updates without installing; exits nonzero if a source fails to check")
+	addManagedBinding(updateCmd)
+	updateCmd.Flags().Bool("profile-only", false, "check only the managed profile, skipping package and runtime scans")
+	updateCmd.Flags().BoolVarP(&flagYes, "yes", "y", false, "select all updates, including a pending host activation request")
+	updateCmd.Flags().BoolVar(&flagCheck, "check", false, "preview updates and exit nonzero if a source fails to check")
 	updateCmd.Flags().BoolVar(&flagRefreshKeys, "refresh-keys", false, "refresh APT GPG keys before updating")
 	updateCmd.Flags().BoolVar(&flagNoRefresh, "no-refresh", false, "skip refreshing the package index (APT / Homebrew) before scanning")
 	rootCmd.AddCommand(updateCmd)
@@ -50,32 +59,57 @@ func shouldRefreshKeys(refreshKeys, check bool) bool {
 }
 
 func runUpdate(cmd *cobra.Command, args []string) error {
-	ctx := cmd.Context()
-	if ctx == nil {
-		ctx = context.Background()
+	ctx, out := cmdContext(cmd), cmd.OutOrStdout()
+	profileOnly, _ := cmd.Flags().GetBool("profile-only")
+	u, err := inspectProfile(cmd)
+	if err != nil {
+		return err
 	}
-	if shouldRefreshKeys(flagRefreshKeys, flagCheck) {
-		fmt.Println(styles.Dimmed.Render("Refreshing APT GPG keys..."))
-		refreshAPTKeys(ctx, args)
+	preview := flagCheck || flagDryRun || (u != nil && isBatchMode() && !flagYes)
+	var items []checklist.UpdateItem
+	var scanErr error
+	if !profileOnly {
+		if shouldRefreshKeys(flagRefreshKeys, preview) {
+			fmt.Fprintln(out, styles.Dimmed.Render("Refreshing APT GPG keys..."))
+			refreshAPTKeys(ctx, args)
+		}
+		var refreshErr error
+		if !preview {
+			refreshErr = errors.Join(refreshAptIndex(ctx), refreshBrew(ctx))
+		}
+		items, scanErr = scanAll(ctx, preview, protectedComponents(u))
+		scanErr = errors.Join(refreshErr, scanErr)
 	}
-
-	// Refresh the APT index before scanning so `apt list --upgradable` reflects
-	// reality. Without this, an update run on a machine with a stale index can
-	// report "everything is up to date" while security updates are pending.
-	refreshErr := errors.Join(refreshAptIndex(ctx), refreshBrew(ctx))
-	items, scanErr := scanAll(ctx)
-	scanErr = errors.Join(refreshErr, scanErr)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if u != nil {
+		if len(u.Changes) != 0 {
+			items = append([]checklist.UpdateItem{profileItem(u)}, items...)
+		} else {
+			fmt.Fprintf(out, "Managed profile verified for %s. Selection matches origin/main at %s.\n", u.Machine, u.Revision)
+			if u.HostRevision != "" && u.HostRevision != u.Revision {
+				fmt.Fprintf(out, "Host receipt from %s.\n", u.HostRevision)
+			}
+		}
+	}
 	if len(items) == 0 {
-		if scanErr == nil {
-			fmt.Println(styles.Success.Render("Everything is up to date."))
+		if u != nil && !preview && scanErr == nil {
+			if _, err := handleProfileSelection(ctx, out, u, nil); err != nil {
+				return err
+			}
+		}
+		if scanErr == nil && !profileOnly {
+			fmt.Fprintln(out, styles.Success.Render("Everything is up to date."))
 		}
 		return scanErr
 	}
-	if flagCheck {
-		printUpdateList(items)
+	if preview || (u != nil && scanErr != nil) {
+		printUpdateList(out, items)
+		if u != nil && len(u.Changes) != 0 {
+			fmt.Fprintln(out, u.Instructions())
+			fmt.Fprintln(out, "Preview only. Use interactive update or --profile-only --yes to record a local request.")
+		}
 		return scanErr
 	}
 	if scanErr != nil {
@@ -84,6 +118,9 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 
 	var selected []checklist.UpdateItem
 	if isBatchMode() || flagYes {
+		if u != nil && len(u.Changes) != 0 {
+			fmt.Fprintln(out, strings.Join(u.Changes, "\n"))
+		}
 		selected = items
 	} else {
 		m := checklist.New(items)
@@ -94,13 +131,22 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 			return errors.Join(scanErr, err)
 		}
 		checkResult := result.(*checklist.Model).GetResult()
-		if checkResult.Quit || len(checkResult.Selected) == 0 {
+		if checkResult.Quit {
 			return scanErr
 		}
 		selected = checkResult.Selected
 	}
 
-	if !flagDryRun && updateNeedsRoot(selected) {
+	if u != nil {
+		selected, err = handleProfileSelection(ctx, out, u, selected)
+		if err != nil {
+			return err
+		}
+	}
+	if len(selected) == 0 {
+		return scanErr
+	}
+	if updateNeedsRoot(selected) {
 		if err := ensureSudo(ctx); err != nil {
 			return errors.Join(scanErr, fmt.Errorf("sudo required for updates: %w", err))
 		}
@@ -201,8 +247,8 @@ func refreshBrew(ctx context.Context) error {
 	return nil
 }
 
-func printUpdateList(items []checklist.UpdateItem) {
-	headerStyle := styles.Header
+func printUpdateList(out io.Writer, items []checklist.UpdateItem) {
+	headerStyle := styles.Header.Bold(styles.Colored())
 	labelStyle := styles.Label(30)
 	valueStyle := styles.Value
 
@@ -210,7 +256,11 @@ func printUpdateList(items []checklist.UpdateItem) {
 	for _, item := range items {
 		if item.Source != currentSource {
 			currentSource = item.Source
-			fmt.Printf("\n%s\n", headerStyle.Render(strings.ToUpper(currentSource)+":"))
+			fmt.Fprintf(out, "\n%s\n", headerStyle.Render(strings.ToUpper(currentSource)+":"))
+		}
+		if item.Source == "profile" {
+			fmt.Fprintf(out, "  %s %s\n  %s\n", item.Name, item.NewVer, strings.ReplaceAll(item.Details, "\n", "\n  "))
+			continue
 		}
 		line := fmt.Sprintf("  %s %s", labelStyle.Render(item.Name), valueStyle.Render(item.CurrentVer+" → "+item.NewVer))
 		if item.IsMajor {
@@ -219,9 +269,13 @@ func printUpdateList(items []checklist.UpdateItem) {
 		if item.IsKernel {
 			line += " " + styles.Warning.Render("[KERNEL]")
 		}
-		fmt.Println(line)
+		fmt.Fprintln(out, line)
 	}
-	fmt.Printf("\n%s\n", styles.Success.Render(fmt.Sprintf("%d updates available", len(items))))
+	unit := "updates"
+	if len(items) == 1 {
+		unit = "update"
+	}
+	fmt.Fprintf(out, "\n%s\n", styles.Success.Render(fmt.Sprintf("%d %s available", len(items), unit)))
 }
 
 func itemNames(items []checklist.UpdateItem) []string {

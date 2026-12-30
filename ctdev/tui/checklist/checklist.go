@@ -7,6 +7,7 @@ package checklist
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/ConnerTechnology/ctdev/ctdev/tui/multiselect"
@@ -18,6 +19,7 @@ type UpdateItem struct {
 	Source     string // "apt", "flatpak", "git", "runtime", "brew", "docker", ...
 	CurrentVer string
 	NewVer     string
+	Details    string // Newline-separated review rows for one managed generation.
 	IsMajor    bool
 	IsKernel   bool
 }
@@ -56,6 +58,16 @@ func New(items []UpdateItem) Model {
 		var mItems []multiselect.Item
 		for _, idx := range groups[src] {
 			it := items[idx]
+			if src == "profile" {
+				mItems = append(mItems, multiselect.Item{
+					ID: strconv.Itoa(idx), Primary: it.Name, Secondary: it.NewVer,
+					Selectable: true, Bulk: true, NoPreselect: true, Search: it.Details,
+				})
+				for line := range strings.SplitSeq(it.Details, "\n") {
+					mItems = append(mItems, multiselect.Item{Secondary: line})
+				}
+				continue
+			}
 			var badges []multiselect.Badge
 			if it.IsMajor {
 				badges = append(badges, multiselect.Badge{Text: "MAJOR", Style: styles.BadgeWarn})
@@ -109,6 +121,8 @@ func (inst *Model) GetResult() Result {
 
 func sourceLabel(source string) string {
 	switch source {
+	case "profile":
+		return "Managed NixOS profile (host activation)"
 	case "apt":
 		return "System Packages (apt)"
 	case "brew":

@@ -1,10 +1,37 @@
 package checklist
 
 import (
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 )
+
+func TestChecklistManagedProfileIsOneOptInAction(t *testing.T) {
+	profile := UpdateItem{
+		Source: "profile", Name: "Record local request", NewVer: "example @ 1234567",
+		Details: "Add gh\nRemove zed",
+	}
+	newModel := func() Model { return New([]UpdateItem{profile, {Name: "ordinary", Source: "npm"}}) }
+	m := newModel()
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
+	for _, want := range []string{profile.Name, profile.NewVer, "Add gh", "Remove zed"} {
+		if !strings.Contains(m.View().Content, want) {
+			t.Errorf("missing %q in %q", want, m.View().Content)
+		}
+	}
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if got := m.GetResult().Selected; len(got) != 1 || got[0].Name != "ordinary" {
+		t.Fatalf("preselected %v", got)
+	}
+	m = newModel()
+	m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	m.Update(tea.KeyPressMsg{Code: tea.KeySpace})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if got := m.GetResult().Selected; len(got) != 2 || got[0] != profile {
+		t.Fatalf("expected one profile action and one ordinary item, got %v", got)
+	}
+}
 
 func testItems() []UpdateItem {
 	return []UpdateItem{

@@ -19,11 +19,15 @@ TOML file in your checkout. It never installs, uninstalls or commits.
 Choose a scope interactively or pass --scope. Batch and non-interactive
 runs require --scope and write without a prompt. Use --dry-run to preview.`
 	cmd.Example = "  ctdev " + cmd.Name() + " gh --managed catalog.toml --machine example --scope machine --dry-run"
+	addManagedBinding(cmd)
 	flags := cmd.Flags()
-	flags.String("managed", "", "managed machine catalog file (defaults to CTDEV_MANAGED)")
-	flags.String("machine", "", "catalog machine (defaults to CTDEV_MACHINE or the hostname)")
 	flags.String("scope", "", "edit this machine only (machine) or an assigned profile (profile:NAME)")
 	flags.Bool("platform-only", false, "edit only the section for the catalog machine's platform")
+}
+
+func addManagedBinding(cmd *cobra.Command) {
+	cmd.Flags().String("managed", "", "managed machine catalog file (defaults to CTDEV_MANAGED)")
+	cmd.Flags().String("machine", "", "catalog machine (defaults to CTDEV_MACHINE or the hostname)")
 }
 
 // Even empty settings opt in. A missing catalog must never cause a local install.
@@ -35,20 +39,14 @@ func managedRequested(cmd *cobra.Command) bool {
 		f.Changed("scope") || f.Changed("platform-only")
 }
 
-func editManaged(cmd *cobra.Command, names []string, add bool) error {
-	if flagForce {
-		return fmt.Errorf("--force is unavailable in managed mode")
-	}
-	if len(names) == 0 {
-		return fmt.Errorf("managed mode requires explicit component names")
-	}
+func managedBinding(cmd *cobra.Command) (string, string, error) {
 	f := cmd.Flags()
 	path := os.Getenv("CTDEV_MANAGED")
 	if f.Changed("managed") {
 		path, _ = f.GetString("managed")
 	}
 	if strings.TrimSpace(path) == "" {
-		return fmt.Errorf("managed mode requires a catalog file via --managed or CTDEV_MANAGED")
+		return "", "", fmt.Errorf("managed mode requires a catalog file via --managed or CTDEV_MANAGED")
 	}
 	machine, set := os.LookupEnv("CTDEV_MACHINE")
 	if f.Changed("machine") {
@@ -57,12 +55,27 @@ func editManaged(cmd *cobra.Command, names []string, add bool) error {
 		var err error
 		machine, err = os.Hostname()
 		if err != nil {
-			return err
+			return "", "", err
 		}
 	}
 	if strings.TrimSpace(machine) == "" {
-		return fmt.Errorf("managed mode requires a machine name")
+		return "", "", fmt.Errorf("managed mode requires a machine name")
 	}
+	return path, machine, nil
+}
+
+func editManaged(cmd *cobra.Command, names []string, add bool) error {
+	if flagForce {
+		return fmt.Errorf("--force is unavailable in managed mode")
+	}
+	if len(names) == 0 {
+		return fmt.Errorf("managed mode requires explicit component names")
+	}
+	path, machine, err := managedBinding(cmd)
+	if err != nil {
+		return err
+	}
+	f := cmd.Flags()
 	// ACCESSIBLE opts out of TUIs. These are plain line prompts, and an
 	// interactive user still needs to confirm before the checkout changes.
 	batch := flagBatch || !interactiveTerminal()

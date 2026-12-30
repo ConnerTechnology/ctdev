@@ -29,7 +29,7 @@ func TestUpdateCheckReportsCoverage(t *testing.T) {
 		{"updates and failure", map[string]string{"flatpak": "exit 1", "apt": found}, "flatpak", true},
 		{"failed version probe", map[string]string{"kubectl": "exit 1"}, "kubectl", false},
 		{"updates only", map[string]string{"apt": found}, "", true},
-		{"stale catalog", map[string]string{"brew": `if [ "$1" = update ]; then exit 1; fi; echo '{"formulae":[],"casks":[]}'`}, "brew update failed", false},
+		{"cached brew only", map[string]string{"brew": `if [ "$1" = update ]; then exit 1; fi; echo '{"formulae":[],"casks":[]}'`}, "", false},
 		{"npm registry error", map[string]string{"npm": `echo '{"error":{"code":"ENETUNREACH"}}'; exit 1`}, "npm", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

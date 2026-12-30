@@ -198,7 +198,7 @@ func TestDigestMarkerIgnoresOlderFormat(t *testing.T) {
 	}
 }
 
-func TestBuiltImageHasUpdate_CheckGuardSkipsMarkerWrite(t *testing.T) {
+func TestBuiltImageHasUpdate_PreviewSkipsMarkerWrite(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell stub")
 	}
@@ -214,11 +214,7 @@ func TestBuiltImageHasUpdate_CheckGuardSkipsMarkerWrite(t *testing.T) {
 	}
 	t.Setenv("PATH", binDir)
 
-	savedCheck, savedDryRun := flagCheck, flagDryRun
-	flagCheck, flagDryRun = true, false
-	t.Cleanup(func() { flagCheck, flagDryRun = savedCheck, savedDryRun })
-
-	changed, _, err := builtImageHasUpdate(context.Background(), dockerStack{Name: "caddy", Dir: stackDir}, "caddy:local")
+	changed, _, err := builtImageHasUpdate(context.Background(), dockerStack{Name: "caddy", Dir: stackDir}, "caddy:local", true)
 	if err != nil {
 		t.Fatalf("builtImageHasUpdate: %v", err)
 	}
@@ -226,7 +222,7 @@ func TestBuiltImageHasUpdate_CheckGuardSkipsMarkerWrite(t *testing.T) {
 		t.Error("first sighting should seed baseline without flagging changed")
 	}
 	if _, err := os.Stat(filepath.Join(stackDir, baseDigestMarker)); !os.IsNotExist(err) {
-		t.Error("--check must not write .ctdev-base-digests marker file")
+		t.Error("preview must not write .ctdev-base-digests marker file")
 	}
 }
 
@@ -278,7 +274,7 @@ esac
 	oldVersion, oldVerbose := version, flagVerbose
 	version, flagVerbose = "dev", true
 	t.Cleanup(func() { version, flagVerbose = oldVersion, oldVerbose })
-	items, err := scanAll(t.Context())
+	items, err := scanAll(t.Context(), false, nil)
 	if err == nil {
 		t.Fatal("missing scan errors")
 	}

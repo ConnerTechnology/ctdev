@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -31,7 +32,7 @@ import (
 // otherwise re-runs the install. updateNeedsRoot in update.go assumes a "cli"
 // item needs root, so exempt the name there when its update stays inside $HOME.
 // A component installed as a git clone goes in gitRepos instead.
-func scanAll(ctx context.Context) ([]checklist.UpdateItem, error) {
+func scanAll(ctx context.Context, preview bool, protected map[string]bool) ([]checklist.UpdateItem, error) {
 	type namedScanner struct {
 		name string
 		fn   func(context.Context) ([]checklist.UpdateItem, error)
@@ -43,7 +44,9 @@ func scanAll(ctx context.Context) ([]checklist.UpdateItem, error) {
 		{"bun", scanBun},
 		{"npm", scanNPMGlobals},
 		{"ctdev", scanCtdev},
-		{"docker", scanDocker},
+		{"docker", func(ctx context.Context) ([]checklist.UpdateItem, error) {
+			return scanDocker(ctx, preview)
+		}},
 		{"go", scanGo},
 		{"ruby", scanRuby},
 		{"pyenv", scanPyenv},
@@ -56,9 +59,10 @@ func scanAll(ctx context.Context) ([]checklist.UpdateItem, error) {
 
 	for _, r := range gitRepos() {
 		scanners = append(scanners, namedScanner{r.name, func(ctx context.Context) ([]checklist.UpdateItem, error) {
-			return scanGitRepo(ctx, r.name, r.dir)
+			return scanGitRepo(ctx, r.name, r.dir, preview)
 		}})
 	}
+	scanners = slices.DeleteFunc(scanners, func(s namedScanner) bool { return protected[s.name] })
 
 	// A source can discover updates before one of its probes fails. Deliver both
 	// together so a failed probe never drops the items that can be updated.
@@ -85,7 +89,11 @@ func scanAll(ctx context.Context) ([]checklist.UpdateItem, error) {
 	for i := range scanners {
 		r := <-done
 		fmt.Printf("\r  %s", styles.Dimmed.Render(fmt.Sprintf("Scanning for updates... (%d/%d sources checked)", i+1, len(scanners))))
-		allItems = append(allItems, r.items...)
+		for _, item := range r.items {
+			if !protected[item.Name] {
+				allItems = append(allItems, item)
+			}
+		}
 		if r.err != nil {
 			failure := r.source
 			if flagVerbose {
@@ -337,12 +345,14 @@ func gitRepoDir(name string) string {
 }
 
 // scanGitRepo reports the clone at dir when it is behind its upstream.
-func scanGitRepo(ctx context.Context, name, dir string) ([]checklist.UpdateItem, error) {
+func scanGitRepo(ctx context.Context, name, dir string, preview bool) ([]checklist.UpdateItem, error) {
 	if _, err := os.Stat(dir + "/.git"); err != nil {
 		return nil, nil
 	}
-	if err := exec.CommandContext(ctx, "git", "-C", dir, "fetch", "--quiet").Run(); err != nil {
-		return nil, fmt.Errorf("git fetch %s: %w", name, err)
+	if !preview {
+		if err := exec.CommandContext(ctx, "git", "-C", dir, "fetch", "--quiet").Run(); err != nil {
+			return nil, fmt.Errorf("git fetch %s: %w", name, err)
+		}
 	}
 	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-list", "--count", "HEAD..@{u}").Output()
 	if err != nil {

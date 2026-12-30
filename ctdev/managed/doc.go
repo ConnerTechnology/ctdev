@@ -1,4 +1,4 @@
 // Package managed plans scoped edits to component assignments and shared
-// profiles. The caller supplies a local catalog. No installation, repository
-// discovery, Git operations or system activation take place here.
+// profiles. Edits use the local catalog. Approved reads use its checkout's
+// origin/main. Neither operation installs software or activates a system.
 package managed

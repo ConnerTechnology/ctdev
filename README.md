@@ -152,6 +152,48 @@ selections into its own assignment, preserving platform sections. Move
 shared choices into named profiles. Replace both old keys with `assignment`
 and check the resolved components before applying any changes.
 
+## Review approved profile updates on NixOS
+
+Run these on the managed machine as the user whose profile was rendered.
+Use a trusted Git checkout with a configured `origin` and noninteractive read
+access. The machine name must match the local hostname.
+
+```sh
+ctdev update --managed catalog.toml --machine example --profile-only --check
+ctdev update --managed catalog.toml --machine example
+```
+
+The first command previews just the managed profile. The second includes
+ordinary updates in the same checklist. The same `CTDEV_MANAGED` and
+`CTDEV_MACHINE` defaults used for editing also work with `update` on a
+build that supports `ctdev update --managed`. Without a binding, normal
+standalone updates remain available.
+
+Update reads the latest `origin/main` in temporary storage. Local edits,
+staged files and unpublished commits stay out of the plan. An inaccessible
+or invalid source stops the managed update. Check and dry-run modes skip
+package index refreshes and use existing tracking refs for ordinary Git
+tools. They still fetch the approved profile.
+
+The profile is one optional checklist item. Selecting it records a request
+locally. The VM does not contact an administrator, run an installer for that
+profile, or switch its system. Unrelated software updates can still run.
+Noninteractive managed updates only preview unless you specify `--yes`.
+Use `--profile-only --yes` to record the request without ordinary updates.
+
+The latest decision is in `$XDG_STATE_HOME/ctdev/managed-update.json`
+(default `~/.local/state/ctdev/managed-update.json`). Pending, deferred
+and failed decisions never count as proof of activation. Follow the host
+operator's separate rollout procedure for the displayed revision.
+
+The host writes `/var/lib/ctdev/managed-profile` after verification. Its first
+three lines hold the full Git commit ID, machine name and active NixOS
+store path. The remainder is the exact output of `ctdev profile render`.
+The root-owned directory and file use modes 0755 and 0644. Without this
+receipt the first check reports a missing baseline, even if the commands
+are already present. Checks compare the module, system generation and
+required executables. They do not test application health.
+
 ## Upgrading from older versions
 
 On `main`, `ctdev update` preserves local profile files and the old applied

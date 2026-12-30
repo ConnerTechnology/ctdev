@@ -81,7 +81,7 @@ func dockerComposeStacksFor(osType component.OS) []dockerStack {
 // images are compared by digest (local RepoDigest vs the registry's current
 // index digest); locally-built images are tracked through their Dockerfile base
 // images. It never pulls. Partial results include both known updates and errors.
-func scanDocker(ctx context.Context) ([]checklist.UpdateItem, error) {
+func scanDocker(ctx context.Context, preview bool) ([]checklist.UpdateItem, error) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		return nil, nil
 	}
@@ -100,7 +100,7 @@ func scanDocker(ctx context.Context) ([]checklist.UpdateItem, error) {
 		}
 		var stale []string
 		for _, img := range images {
-			changed, label, err := imageHasUpdate(ctx, s, img)
+			changed, label, err := imageHasUpdate(ctx, s, img, preview)
 			if err != nil {
 				errs = append(errs, fmt.Errorf("%s (%s): %w", s.Name, img, err))
 			}
@@ -145,7 +145,7 @@ func composeImages(ctx context.Context, compose string) ([]string, error) {
 
 // imageHasUpdate reports whether img has a newer build available and a label for
 // the update list. Built stacks are checked via their Dockerfile base images.
-func imageHasUpdate(ctx context.Context, s dockerStack, img string) (bool, string, error) {
+func imageHasUpdate(ctx context.Context, s dockerStack, img string, preview bool) (bool, string, error) {
 	// A locally-built image (caddy-homelab:local) is not in any registry, yet
 	// modern BuildKit still stamps it with a RepoDigest — so the RepoDigest
 	// heuristic below can't distinguish it from a pulled image and would try to
@@ -153,7 +153,7 @@ func imageHasUpdate(ctx context.Context, s dockerStack, img string) (bool, strin
 	// authoritative signal is whether the stack has a Dockerfile: build it from
 	// its base images instead.
 	if stackIsBuilt(s) {
-		return builtImageHasUpdate(ctx, s, img)
+		return builtImageHasUpdate(ctx, s, img, preview)
 	}
 	local, err := localIndexDigest(ctx, img)
 	if err != nil || local == "" {
@@ -175,7 +175,7 @@ func imageHasUpdate(ctx context.Context, s dockerStack, img string) (bool, strin
 // later digest change flags a rebuild. The marker is only refreshed for changed
 // bases after an actual rebuild (see refreshBaseDigestMarker), so a pending
 // update keeps showing until acted on.
-func builtImageHasUpdate(ctx context.Context, s dockerStack, img string) (bool, string, error) {
+func builtImageHasUpdate(ctx context.Context, s dockerStack, img string, preview bool) (bool, string, error) {
 	bases := dockerfileBaseImages(s.Dir)
 	if len(bases) == 0 {
 		return false, "", nil
@@ -200,8 +200,8 @@ func builtImageHasUpdate(ctx context.Context, s dockerStack, img string) (bool, 
 		}
 	}
 	// Persist newly-seeded baselines so we don't re-evaluate them as "new" next
-	// run. Stay read-only under --check / --dry-run.
-	if seeded && !flagCheck && !flagDryRun {
+	// run. Stay read-only for all preview modes.
+	if seeded && !preview {
 		writeDigestMarker(marker, recorded)
 	}
 	if changed {

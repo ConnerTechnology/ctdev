@@ -1,6 +1,8 @@
 package profile
 
 import (
+	"fmt"
+
 	"github.com/ConnerTechnology/ctdev/ctdev/component"
 	"github.com/ConnerTechnology/ctdev/ctdev/nixos"
 )
@@ -13,11 +15,22 @@ func RenderNixOS(profilesDir string, assignments []string, username string) (str
 	if err != nil {
 		return "", err
 	}
+	return result.RenderNixOS(username)
+}
+
+// RenderNixOS renders the already resolved selection without rereading inputs.
+func (result Result) RenderNixOS(username string) (string, error) {
+	if result.Target != "nixos" {
+		return "", fmt.Errorf("cannot render target %q as NixOS", result.Target)
+	}
 	names := make([]string, len(result.Components))
 	for i, entry := range result.Components {
 		names[i] = entry.Name
 	}
 	return nixos.RenderProfile(names, func(name string) *nixos.Decl {
-		return component.FindByName(name).Nix
+		if c := component.FindByName(name); c != nil {
+			return c.Nix
+		}
+		return nil
 	}, username)
 }
