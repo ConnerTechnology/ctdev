@@ -1,6 +1,5 @@
 # ctdev
 
-[![CI](https://github.com/ConnerTechnology/ctdev/actions/workflows/ci.yml/badge.svg)](https://github.com/ConnerTechnology/ctdev/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/ConnerTechnology/ctdev)](https://github.com/ConnerTechnology/ctdev/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -54,6 +53,9 @@ configure an unmanaged device: it will not log into a router, a switch or an
 access point to change a setting.
 
 ## Preview a component profile
+
+This command is available on `main`. To try it from a source checkout,
+run `go -C ctdev run . profile resolve --help` at the repository root.
 
 Use `ctdev profile resolve` to see which components a set of local TOML files
 requests for a target. It reads the files and the component registry without
