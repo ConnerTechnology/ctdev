@@ -152,6 +152,14 @@ selections into its own assignment, preserving platform sections. Move
 shared choices into named profiles. Replace both old keys with `assignment`
 and check the resolved components before applying any changes.
 
+## Upgrading from older versions
+
+On `main`, `ctdev update` preserves local profile files and the old applied
+profile record. The retired `ctops` CLI is no longer installed or updated.
+If your TOML files list `ctops`, remove that entry before resolving them.
+To remove the old executable at `~/.local/bin/ctops`, run
+`ctdev uninstall ctops` in standalone mode.
+
 ## What it does to a device
 
 ctdev runs as you and escalates with `sudo` only for the steps that need it: a

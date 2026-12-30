@@ -66,7 +66,7 @@ Both file types can add components under [nixos] or [macos].
 
 Each component appears once, with direct sources and the components that
 require it. An unsupported component or dependency fails the entire request.`,
-		Example: "  ctdev profile resolve --target nixos --profiles-dir profiles ctdev.toml home.ctdev.toml\n" +
+		Example: "  ctdev profile resolve --target nixos --managed catalog.toml --machine example\n" +
 			"  ctdev profile resolve --target macos --profiles-dir profiles --json laptop.toml",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir, files, err := profileInputs(cmd, target, args)
@@ -115,7 +115,8 @@ or underscore and contain only lowercase letters, digits, underscores or hyphens
 
 The command does not install components, edit files or activate the system.
 Validation errors leave stdout empty.`,
-		Example: "  ctdev profile render --target nixos --user example --profiles-dir profiles workstation.toml",
+		Example: "  ctdev profile render --target nixos --user example --profiles-dir profiles workstation.toml\n" +
+			"  ctdev profile render --target nixos --user example --managed catalog.toml --machine example",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if target != "nixos" {
 				return fmt.Errorf("profile render requires --target nixos")

@@ -54,13 +54,6 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	// Delete what machine profiles left behind. This runs on every update, and
-	// finds nothing once a machine is clean. --check is read-only, so it only
-	// reports, the same as --dry-run. A failure here shouldn't block updates, so
-	// it warns and carries on.
-	if err := removeLeftoverProfiles(os.Stdout, leftoverProfilePaths(), flagDryRun || flagCheck); err != nil {
-		fmt.Printf("  %s\n", styles.Warning.Render(fmt.Sprintf("could not clean up old machine profiles: %v", err)))
-	}
 	if shouldRefreshKeys(flagRefreshKeys, flagCheck) {
 		fmt.Println(styles.Dimmed.Render("Refreshing APT GPG keys..."))
 		refreshAPTKeys(ctx, args)
@@ -129,8 +122,8 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 //   - among the runtimes only go is privileged (replaces /usr/local/go);
 //     bun, rbenv and pyenv all stay inside $HOME.
 //   - the cli tools resolve their destination at run time via `which` and fall
-//     back to /usr/local/bin, so assume root. The exceptions are ctops,
-//     tlaplus and zed, which stay inside $HOME.
+//     back to /usr/local/bin, so assume root. The exceptions are tlaplus
+//     and zed, which stay inside $HOME.
 //   - docker stacks can rebuild through `sudo docker compose`.
 //   - the ctdev self-update replaces the binary where it lives, so it needs
 //     root only when that directory (say /usr/local/bin) isn't writable.
@@ -142,8 +135,7 @@ func updateNeedsRoot(items []checklist.UpdateItem) bool {
 		case "apt", "brew-cask", "docker":
 			return true
 		case "cli":
-			// ctops, tlaplus and zed stay inside $HOME; the rest install system-wide.
-			if item.Name != "ctops" && item.Name != "tlaplus" && item.Name != "zed" {
+			if item.Name != "tlaplus" && item.Name != "zed" {
 				return true
 			}
 		case "ctdev":

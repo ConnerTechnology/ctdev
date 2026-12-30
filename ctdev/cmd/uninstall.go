@@ -3,6 +3,8 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 
 	tea "charm.land/bubbletea/v2"
 	comp "github.com/ConnerTechnology/ctdev/ctdev/component"
@@ -15,9 +17,10 @@ import (
 )
 
 var uninstallCmd = &cobra.Command{
-	Use:               "uninstall [component...]",
-	Short:             "Uninstall components",
-	Long:              "Uninstall one or more components. Run without arguments for interactive picker.",
+	Use:   "uninstall [component...]",
+	Short: "Uninstall components",
+	Long: "Uninstall one or more components. Run without arguments for interactive picker.\n" +
+		"Run 'ctdev uninstall ctops' separately to remove the retired CLI from ~/.local/bin.",
 	RunE:              runUninstall,
 	ValidArgsFunction: completeComponentNames,
 }
@@ -30,6 +33,9 @@ func init() {
 func runUninstall(cmd *cobra.Command, args []string) error {
 	if managedRequested(cmd) {
 		return editManaged(cmd, args, false)
+	}
+	if len(args) == 1 && args[0] == "ctops" {
+		return uninstallLegacyCTops(cmd.OutOrStdout())
 	}
 	var selected []string
 	p := platform.Detect()
@@ -89,6 +95,42 @@ func runUninstall(cmd *cobra.Command, args []string) error {
 		mode:  progress.ModeUninstall,
 		names: selected,
 	})
+}
+
+// Keep the explicit uninstall available for existing users without offering
+// the retired tool in the component picker, profiles or update scans.
+func uninstallLegacyCTops(out io.Writer) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(home)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	rel := filepath.Join(".local", "bin", "ctops")
+	path := filepath.Join(home, rel)
+	info, err := root.Lstat(rel)
+	if os.IsNotExist(err) {
+		fmt.Fprintln(out, "ctops isn't installed.")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+		return fmt.Errorf("refusing to remove %s because it is not a regular executable", path)
+	}
+	if flagDryRun {
+		fmt.Fprintf(out, "[dry-run] would remove %s\n", path)
+		return nil
+	}
+	if err := root.Remove(rel); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Removed %s\n", path)
+	return nil
 }
 
 // installedOrForced drops the named components that aren't installed, saying
