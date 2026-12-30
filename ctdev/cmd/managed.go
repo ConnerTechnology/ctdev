@@ -18,11 +18,11 @@ Managed mode requires explicit component names and edits only the selected
 TOML file in your checkout. It never installs, uninstalls or commits.
 Choose a scope interactively or pass --scope. Batch and non-interactive
 runs require --scope and write without a prompt. Use --dry-run to preview.`
-	cmd.Example = "  ctdev " + cmd.Name() + " gh --managed catalog.toml --machine example --scope deployment --dry-run"
+	cmd.Example = "  ctdev " + cmd.Name() + " gh --managed catalog.toml --machine example --scope machine --dry-run"
 	flags := cmd.Flags()
 	flags.String("managed", "", "managed machine catalog file (defaults to CTDEV_MANAGED)")
 	flags.String("machine", "", "catalog machine (defaults to CTDEV_MACHINE or the hostname)")
-	flags.String("scope", "", "edit deployment, instance or profile:NAME")
+	flags.String("scope", "", "edit this machine only (machine) or an assigned profile (profile:NAME)")
 	flags.Bool("platform-only", false, "edit only the section for the catalog machine's platform")
 }
 
@@ -68,7 +68,7 @@ func editManaged(cmd *cobra.Command, names []string, add bool) error {
 	batch := flagBatch || !interactiveTerminal()
 	scope, _ := f.GetString("scope")
 	if scope == "" && (batch || f.Changed("scope")) {
-		return fmt.Errorf("provide --scope deployment, instance or profile:NAME")
+		return fmt.Errorf("provide --scope machine or --scope profile:NAME")
 	}
 
 	catalog, err := managed.Open(path, machine)
@@ -80,18 +80,27 @@ func editManaged(cmd *cobra.Command, names []string, add bool) error {
 	platformOnly, _ := f.GetBool("platform-only")
 	if scope == "" {
 		scopes := catalog.Scopes()
-		fmt.Fprintf(out, "Choose a scope for %s\n", machine)
+		fmt.Fprintf(out, "Where should this change apply for %s?\n", machine)
 		for i, name := range scopes {
-			fmt.Fprintf(out, "  %d. %s (machines: %d)\n", i+1, name, catalog.Consumers(name, platformOnly))
+			if name == "machine" {
+				fmt.Fprintf(out, "  %d. This machine only\n", i+1)
+				continue
+			}
+			count := catalog.Consumers(name, platformOnly)
+			unit := "machines"
+			if count == 1 {
+				unit = "machine"
+			}
+			fmt.Fprintf(out, "  %d. Profile: %s (%d %s)\n", i+1, strings.TrimPrefix(name, "profile:"), count, unit)
 		}
-		fmt.Fprint(out, "Scope number: ")
+		fmt.Fprint(out, "Choice: ")
 		line, ok := scanLineCtx(ctx, input)
 		if !ok {
 			return ctx.Err()
 		}
 		n, err := strconv.Atoi(line)
 		if err != nil || n < 1 || n > len(scopes) {
-			return fmt.Errorf("choose a scope number from 1 to %d", len(scopes))
+			return fmt.Errorf("choose a number from 1 to %d", len(scopes))
 		}
 		scope = scopes[n-1]
 	}

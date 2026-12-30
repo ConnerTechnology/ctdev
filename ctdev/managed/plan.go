@@ -50,7 +50,11 @@ func (c *Catalog) Plan(scope string, names []string, add, platformOnly bool) (*P
 	}
 	p := &Plan{catalog: c, path: path}
 	var summary strings.Builder
-	fmt.Fprintf(&summary, "Scope %s (%s)\n", scope, file)
+	title := "This machine only"
+	if name, shared := strings.CutPrefix(scope, "profile:"); shared {
+		title = "Profile: " + name
+	}
+	fmt.Fprintf(&summary, "%s (%s)\n", title, file)
 	if string(next) == original {
 		fmt.Fprintln(&summary, "No change to the selected component list.")
 	} else {
@@ -60,7 +64,7 @@ func (c *Catalog) Plan(scope string, names []string, add, platformOnly bool) (*P
 
 	for _, id := range c.consumers(scope, platformOnly) {
 		m := c.machines[id]
-		after, err := profile.ResolveWith(m.Target, c.profilesDir, m.assignments(), path, next)
+		after, err := profile.ResolveWith(m.Target, c.profilesDir, []string{m.Assignment}, path, next)
 		if err != nil {
 			return nil, fmt.Errorf("machine %q: %w", id, err)
 		}

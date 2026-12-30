@@ -104,33 +104,33 @@ files and the running system untouched. If validation fails, stdout stays empty.
 
 ## Propose a managed install or uninstall
 
-Use a trusted local checkout to decide which machines should receive a
-component. A catalog binds each machine to its assignment files. For example,
-save this as `catalog.toml` next to the `profiles/` directory above.
+Choose **This machine only** to change one machine, or choose a named
+profile to share the change with its current and future users. Each machine
+has one assignment file. It lists the profiles that machine uses and any
+extra components for that machine alone.
+
+In a trusted local checkout, save this as `catalog.toml` next to the
+`profiles/` directory and `workstation.toml` from the example above.
 
 ```toml
 profiles_dir = "profiles"
 
 [machines.example]
 target = "nixos"
-instance = "workstation.toml"
-deployment = "example.toml"
+assignment = "workstation.toml"
 ```
 
-Create `example.toml` with `components = []`. Paths are relative to the
-catalog directory. Each machine needs its own deployment file. Machines
-can share an instance file, or omit it when there is no common configuration.
-Register all consumers so the preview can validate and report their changes.
+Paths are relative to the catalog directory. Register all machines that
+share a profile so the preview can validate and report their changes.
 
 ```sh
-ctdev install zed --managed catalog.toml --machine example --dry-run --scope deployment
+ctdev install zed --managed catalog.toml --machine example --dry-run --scope machine
 ctdev uninstall gh --managed catalog.toml --machine example --dry-run --scope profile:development
 ctdev profile resolve --managed catalog.toml --machine example --target nixos
 ```
 
-Choose `deployment` for this machine, `instance` for all deployments sharing
-that assignment, or `profile:NAME` for an assigned profile. By default the
-edit changes the common list. Add `--platform-only` to edit the selected
+Use `--scope machine` or `--scope profile:NAME` to select a destination.
+By default the edit changes the common list. Add `--platform-only` to edit the selected
 machine's platform section. Removing a direct selection keeps any component
 still required by another source or dependency. If a list contains comments
 inside its brackets, edit that list manually to preserve the comments.
@@ -146,6 +146,11 @@ On a build with `--managed` in `ctdev install --help`, you can set
 `CTDEV_MACHINE` defaults to the hostname. Explicit flags take precedence.
 Older releases may ignore the environment variables and install locally.
 Use explicit flags if you're unsure which binary is on PATH.
+
+For an older catalog, combine each machine's `instance` and `deployment`
+selections into its own assignment, preserving platform sections. Move
+shared choices into named profiles. Replace both old keys with `assignment`
+and check the resolved components before applying any changes.
 
 ## What it does to a device
 

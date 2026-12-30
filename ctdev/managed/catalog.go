@@ -13,24 +13,15 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-// Each deployment file belongs to one machine. An instance file can be
-// shared across deployments. Physical devices can omit the instance file.
+// Each machine has a private assignment. Only named profiles are shared.
 type machine struct {
 	Target     string
-	Instance   string
-	Deployment string
+	Assignment string
 	current    profile.Result
 }
 
-func (m machine) assignments() []string {
-	if m.Instance == "" {
-		return []string{m.Deployment}
-	}
-	return []string{m.Instance, m.Deployment}
-}
-
 // Decode keys exactly. Struct field matching would silently accept both
-// "deployment" and "Deployment" and redirect the edit to the second file.
+// "assignment" and "Assignment" and redirect the edit to the second file.
 func parseCatalog(data string) (string, map[string]machine, error) {
 	var raw map[string]any
 	if err := toml.Unmarshal([]byte(data), &raw); err != nil {
@@ -45,15 +36,15 @@ func parseCatalog(data string) (string, map[string]machine, error) {
 	for id, value := range entries {
 		fields, _ := value.(map[string]any)
 		target, _ := fields["target"].(string)
-		deployment, _ := fields["deployment"].(string)
-		instance, ok := fields["instance"].(string)
-		if id == "" || strings.IndexFunc(id, unicode.IsControl) >= 0 || deployment == "" || (target != "nixos" && target != "macos") {
-			return "", nil, fmt.Errorf("invalid machine %q: expected target (nixos or macos) and deployment", id)
+		if fields["deployment"] != nil || fields["instance"] != nil {
+			return "", nil, fmt.Errorf("machine %q uses the old instance/deployment format: "+
+				"combine all previous profiles, components and platform settings into one private file per machine and set assignment to its path", id)
 		}
-		if len(fields) != 2 && !(len(fields) == 3 && ok && instance != "") {
-			return "", nil, fmt.Errorf("machine %q accepts only target, deployment and optional instance", id)
+		assignment, _ := fields["assignment"].(string)
+		if id == "" || strings.IndexFunc(id, unicode.IsControl) >= 0 || assignment == "" || (target != "nixos" && target != "macos") || len(fields) != 2 {
+			return "", nil, fmt.Errorf("invalid machine %q: expected only target (nixos or macos) and assignment", id)
 		}
-		machines[id] = machine{Target: target, Instance: instance, Deployment: deployment}
+		machines[id] = machine{Target: target, Assignment: assignment}
 	}
 	return dir, machines, nil
 }
@@ -138,44 +129,32 @@ func Open(catalogPath, name string) (*Catalog, error) {
 	roles := map[string]string{c.path: "catalog"}
 	for _, id := range slices.Sorted(maps.Keys(c.machines)) {
 		m := c.machines[id]
-		files := map[string]string{}
-		c.scopes[id] = files
-		for _, role := range []string{"instance", "deployment"} {
-			rel := m.Deployment
-			if role == "instance" {
-				rel = m.Instance
-				if rel == "" {
-					continue
-				}
-			}
-			path, err := c.input(rel)
-			if err != nil {
-				return nil, fmt.Errorf("machine %q %s: %w", id, role, err)
-			}
-			if prev := roles[path]; prev != "" && !(prev == "instance" && role == "instance") {
-				return nil, fmt.Errorf("%q already used as %s, cannot use as %s", rel, prev, role)
-			}
-			roles[path] = role
-			files[role] = path
-			refs, err := profile.References([]byte(c.inputs[path]))
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", rel, err)
-			}
-			for _, p := range refs {
-				shared, err := c.input(filepath.Join(profilesDir, p+".toml"))
-				if err != nil {
-					return nil, fmt.Errorf("profile %q: %w", p, err)
-				}
-				if prev := roles[shared]; prev != "" && prev != "profile" {
-					return nil, fmt.Errorf("%q already used as %s", shared, prev)
-				}
-				roles[shared] = "profile"
-				files["profile:"+p] = shared
-			}
+		path, err := c.input(m.Assignment)
+		if err != nil {
+			return nil, fmt.Errorf("machine %q assignment: %w", id, err)
 		}
-		m.Instance = files["instance"]
-		m.Deployment = files["deployment"]
-		m.current, err = profile.Resolve(m.Target, c.profilesDir, m.assignments())
+		if prev := roles[path]; prev != "" {
+			return nil, fmt.Errorf("%q already used as %s, each machine needs its own assignment", m.Assignment, prev)
+		}
+		roles[path] = "assignment"
+		c.scopes[id] = map[string]string{"machine": path}
+		refs, err := profile.References([]byte(c.inputs[path]))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", m.Assignment, err)
+		}
+		for _, p := range refs {
+			shared, err := c.input(filepath.Join(profilesDir, p+".toml"))
+			if err != nil {
+				return nil, fmt.Errorf("profile %q: %w", p, err)
+			}
+			if prev := roles[shared]; prev != "" && prev != "profile" {
+				return nil, fmt.Errorf("%q already used as %s", shared, prev)
+			}
+			roles[shared] = "profile"
+			c.scopes[id]["profile:"+p] = shared
+		}
+		m.Assignment = path
+		m.current, err = profile.Resolve(m.Target, c.profilesDir, []string{m.Assignment})
 		if err != nil {
 			return nil, fmt.Errorf("machine %q: %w", id, err)
 		}
@@ -184,7 +163,7 @@ func Open(catalogPath, name string) (*Catalog, error) {
 	return c, nil
 }
 
-// Scopes returns the destinations the selected machine already consumes.
+// Scopes returns "machine" first, then each assigned "profile:NAME".
 func (c *Catalog) Scopes() []string {
 	return slices.Sorted(maps.Keys(c.scopes[c.selected]))
 }
@@ -214,5 +193,5 @@ func (c *Catalog) Inputs(target string) (string, []string, error) {
 	if m.Target != target {
 		return "", nil, fmt.Errorf("machine %q targets %s, requested %s", c.selected, m.Target, target)
 	}
-	return c.profilesDir, m.assignments(), nil
+	return c.profilesDir, []string{m.Assignment}, nil
 }

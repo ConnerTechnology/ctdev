@@ -37,12 +37,15 @@ func managedFixture(t *testing.T, interactive bool) {
 		"catalog.toml": `profiles_dir = "profiles"
 [machines.example]
 target = "nixos"
-instance = "instance.toml"
-deployment = "deployment.toml"
+assignment = "example.toml"
+[machines.laptop]
+target = "macos"
+assignment = "laptop.toml"
 `,
-		"instance.toml":       "profiles = [\"tools\"]\n",
-		"deployment.toml":     "components = []\n",
-		"profiles/tools.toml": "components = [\"gh\"]\n",
+		"example.toml":            "profiles = [\"tools\", \"utilities\"]\ncomponents = [\"zsh\"]\n",
+		"laptop.toml":             "profiles = [\"tools\"]\n",
+		"profiles/tools.toml":     "components = [\"gh\"]\n",
+		"profiles/utilities.toml": "components = []\n",
 	} {
 		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 			t.Fatal(err)
@@ -89,36 +92,57 @@ func TestManagedScopePrompt(t *testing.T) {
 	managedFixture(t, true)
 	t.Setenv("CTDEV_MANAGED", "catalog.toml")
 	t.Setenv("CTDEV_MACHINE", "example")
-	before := managedRead(t, "deployment.toml")
+	before := managedRead(t, "example.toml")
 	for _, input := range []string{"1\n", "1\nn\n", "1\n\n"} {
 		out, err := managedCommand(input, installCmd, "example-tool")
 		if err != nil {
 			t.Fatal(err)
 		}
 		plan, _, ok := strings.Cut(out, "Write this change")
-		if !ok || !strings.Contains(plan, "1. deployment") || !strings.Contains(plan, "profile:tools") ||
-			!strings.Contains(plan, "example-tool") || !strings.Contains(plan, "deployment.toml") {
+		if !ok || !strings.Contains(plan, "1. This machine only") || !strings.Contains(plan, "2. Profile: tools (2 machines)") ||
+			!strings.Contains(plan, "3. Profile: utilities (1 machine)") || !strings.Contains(plan, "example-tool") ||
+			!strings.Contains(plan, "example.toml") || strings.Contains(plan, "laptop") {
 			t.Fatalf("missing scope or plan before confirmation: %s", out)
 		}
-		if managedRead(t, "deployment.toml") != before {
-			t.Fatal("changed deployment without confirmation")
+		if managedRead(t, "example.toml") != before {
+			t.Fatal("changed machine without confirmation")
 		}
 	}
 	if _, err := managedCommand("1\nyes\n", installCmd, "example-tool"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(managedRead(t, "deployment.toml"), "example-tool") {
-		t.Fatal("missing deployment change")
+	if !strings.Contains(managedRead(t, "example.toml"), "example-tool") ||
+		strings.Contains(managedRead(t, "profiles/tools.toml"), "example-tool") {
+		t.Fatal("expected a machine-only change")
+	}
+}
+
+func TestManagedSharedProfilePrompt(t *testing.T) {
+	managedFixture(t, true)
+	t.Setenv("CTDEV_MANAGED", "catalog.toml")
+	t.Setenv("CTDEV_MACHINE", "example")
+	before := managedRead(t, "example.toml")
+	out, err := managedCommand("2\n", installCmd, "--platform-only", "--dry-run", "example-tool")
+	if err != nil || !strings.Contains(out, "2. Profile: tools (1 machine)") || strings.Contains(out, "laptop") {
+		t.Fatalf("expected NixOS-only preview: %v, %s", err, out)
+	}
+	out, err = managedCommand("2\ny\n", installCmd, "example-tool")
+	plan, _, ok := strings.Cut(out, "Write this change")
+	if err != nil || !ok || !strings.Contains(plan, "example (nixos)") || !strings.Contains(plan, "laptop (macos)") {
+		t.Fatalf("expected both machines before confirmation: %v, %s", err, out)
+	}
+	if managedRead(t, "example.toml") != before || !strings.Contains(managedRead(t, "profiles/tools.toml"), "example-tool") {
+		t.Fatal("expected a shared profile change only")
 	}
 }
 
 func TestManagedAccessibleTerminalConfirmsWrite(t *testing.T) {
 	managedFixture(t, true)
 	t.Setenv("ACCESSIBLE", "1")
-	before := managedRead(t, "deployment.toml")
+	before := managedRead(t, "example.toml")
 	out, err := managedCommand("n\n", installCmd, "example-tool", "--managed", "catalog.toml",
-		"--machine", "example", "--scope", "deployment")
-	if err != nil || !strings.Contains(out, "Write this change") || managedRead(t, "deployment.toml") != before {
+		"--machine", "example", "--scope", "machine")
+	if err != nil || !strings.Contains(out, "Write this change") || managedRead(t, "example.toml") != before {
 		t.Fatalf("expected confirmation and unchanged checkout: %v, %q", err, out)
 	}
 }
@@ -153,13 +177,15 @@ func TestManagedNeverFallsBack(t *testing.T) {
 	for _, cmd := range []*cobra.Command{installCmd, uninstallCmd} {
 		for _, args := range [][]string{
 			{"--managed=", "example-tool"},
-			{"--managed", "missing.toml", "--machine", "example", "--scope", "deployment", "example-tool"},
+			{"--managed", "missing.toml", "--machine", "example", "--scope", "machine", "example-tool"},
 			{"--machine", "example", "example-tool"},
-			{"--scope", "instance", "example-tool"},
+			{"--scope", "machine", "example-tool"},
 			{"--platform-only=false", "example-tool"},
 			{"--managed", "catalog.toml", "--machine", "example", "example-tool"},
-			{"--managed", "catalog.toml", "--machine", "example", "--scope", "deployment"},
-			{"--managed", "catalog.toml", "--machine", "example", "--scope", "deployment", "--force", "example-tool"},
+			{"--managed", "catalog.toml", "--machine", "example", "--scope", "machine"},
+			{"--managed", "catalog.toml", "--machine", "example", "--scope", "machine", "--force", "example-tool"},
+			{"--managed", "catalog.toml", "--machine", "example", "--scope", "deployment", "example-tool"},
+			{"--managed", "catalog.toml", "--machine", "example", "--scope", "instance", "example-tool"},
 		} {
 			if _, err := managedCommand("", cmd, args...); err == nil {
 				t.Errorf("expected refusal for %s %v", cmd.Name(), args)
@@ -180,15 +206,12 @@ func TestManagedProfileInputs(t *testing.T) {
 	managedFixture(t, false)
 	t.Setenv("CTDEV_MANAGED", "catalog.toml")
 	t.Setenv("CTDEV_MACHINE", "example")
-	if err := os.WriteFile("deployment.toml", []byte(`components = ["zsh"]`), 0600); err != nil {
-		t.Fatal(err)
-	}
 	for _, command := range [][]string{{"resolve", "--json"}, {"render", "--user", "example"}} {
 		managed := []string{"--managed", "catalog.toml", "--machine", "example"}
 		request := append(command, "--target", "nixos")
 		got, err := runProfile(append(request, managed...)...)
 		if err != nil || !strings.Contains(got, "gh") || !strings.Contains(got, "zsh") {
-			t.Fatalf("expected shared and deployment components: %v, %s", err, got)
+			t.Fatalf("expected shared and machine components: %v, %s", err, got)
 		}
 		for _, args := range [][]string{
 			nil,
@@ -196,7 +219,7 @@ func TestManagedProfileInputs(t *testing.T) {
 			{"--machine", "example"},
 			{"--managed", "catalog.toml", "--machine", "other"},
 			{"--target", "macos", "--managed", "catalog.toml", "--machine", "example"},
-			{"--managed", "catalog.toml", "--machine", "example", "instance.toml"},
+			{"--managed", "catalog.toml", "--machine", "example", "example.toml"},
 			{"--managed", "catalog.toml", "--machine", "example", "--profiles-dir", "profiles"},
 		} {
 			got, err := runProfile(append(request, args...)...)

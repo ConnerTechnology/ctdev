@@ -11,15 +11,13 @@ import (
 const example = `profiles_dir = "profiles"
 [machines.alpha]
 target = "nixos"
-instance = "common.toml"
-deployment = "alpha.toml"
+assignment = "alpha.toml"
 [machines.beta]
 target = "nixos"
-instance = "common.toml"
-deployment = "beta.toml"
+assignment = "beta.toml"
 [machines.laptop]
 target = "macos"
-deployment = "laptop.toml"
+assignment = "laptop.toml"
 `
 
 func put(t *testing.T, path, text string) {
@@ -46,9 +44,9 @@ func fixture(t *testing.T) {
 	}
 	put(t, "catalog.toml", example)
 	put(t, "profiles/tools.toml", `components = ["gh"]`)
-	put(t, "common.toml", `profiles = ["tools"]`)
-	put(t, "alpha.toml", `components = ["gh"]`)
-	put(t, "beta.toml", `components = []`)
+	put(t, "alpha.toml", `profiles = ["tools"]
+components = ["gh"]`)
+	put(t, "beta.toml", `profiles = ["tools"]`)
 	put(t, "laptop.toml", `profiles = ["tools"]`)
 }
 
@@ -64,10 +62,10 @@ func load(t *testing.T, name string) *Catalog {
 func TestScopesAndInputs(t *testing.T) {
 	fixture(t)
 	c := load(t, "alpha")
-	if !slices.Equal(c.Scopes(), []string{"deployment", "instance", "profile:tools"}) {
+	if !slices.Equal(c.Scopes(), []string{"machine", "profile:tools"}) {
 		t.Fatal(c.Scopes())
 	}
-	if c.Consumers("deployment", false) != 1 || c.Consumers("instance", false) != 2 ||
+	if c.Consumers("machine", false) != 1 ||
 		c.Consumers("profile:tools", false) != 3 || c.Consumers("profile:tools", true) != 2 {
 		t.Fatal("scope counts disagree with the catalog")
 	}
@@ -75,14 +73,14 @@ func TestScopesAndInputs(t *testing.T) {
 		t.Fatal("wrong platform accepted")
 	}
 	dir, files, err := c.Inputs("nixos")
-	if err != nil || filepath.Base(dir) != "profiles" || len(files) != 2 || filepath.Base(files[0]) != "common.toml" || filepath.Base(files[1]) != "alpha.toml" {
+	if err != nil || filepath.Base(dir) != "profiles" || len(files) != 1 || filepath.Base(files[0]) != "alpha.toml" {
 		t.Fatal(dir, files, err)
 	}
 	mac := load(t, "laptop")
-	if !slices.Equal(mac.Scopes(), []string{"deployment", "profile:tools"}) {
+	if !slices.Equal(mac.Scopes(), []string{"machine", "profile:tools"}) {
 		t.Fatal(mac.Scopes())
 	}
-	for _, scope := range []string{"instance", "profile:other", "profile:../bad", ""} {
+	for _, scope := range []string{"deployment", "instance", "profile:other", "profile:../bad", ""} {
 		if _, err := mac.Plan(scope, []string{"gh"}, true, false); err == nil {
 			t.Errorf("accepted %q", scope)
 		}
@@ -94,12 +92,11 @@ func TestScopesAndInputs(t *testing.T) {
 
 func TestPlanScopes(t *testing.T) {
 	for _, tc := range []struct {
-		scope, file string
-		consumers   []string
+		scope, title, file string
+		consumers          []string
 	}{
-		{"deployment", "alpha.toml", []string{"alpha"}},
-		{"instance", "common.toml", []string{"alpha", "beta"}},
-		{"profile:tools", "profiles/tools.toml", []string{"alpha", "beta", "laptop"}},
+		{"machine", "This machine only", "alpha.toml", []string{"alpha"}},
+		{"profile:tools", "Profile: tools", "profiles/tools.toml", []string{"alpha", "beta", "laptop"}},
 	} {
 		t.Run(tc.scope, func(t *testing.T) {
 			fixture(t)
@@ -108,7 +105,7 @@ func TestPlanScopes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !plan.Changed() || read(t, tc.file) != before || !strings.Contains(plan.String(), tc.file) {
+			if !plan.Changed() || read(t, tc.file) != before || !strings.HasPrefix(plan.String(), tc.title+" ("+filepath.FromSlash(tc.file)+")\n") {
 				t.Fatal(plan)
 			}
 			for _, id := range []string{"alpha", "beta", "laptop"} {
@@ -153,7 +150,8 @@ func TestSharedCompatibilityAndRetention(t *testing.T) {
 	if err := p.Write(); err != nil {
 		t.Fatal(err)
 	}
-	if read(t, "alpha.toml") != `components = ["gh"]` {
+	if read(t, "alpha.toml") != `profiles = ["tools"]
+components = ["gh"]` {
 		t.Fatal("lost other source")
 	}
 }
@@ -177,11 +175,11 @@ func TestStaleProposal(t *testing.T) {
 func TestCompetingPlans(t *testing.T) {
 	fixture(t)
 	c := load(t, "alpha")
-	first, err := c.Plan("deployment", []string{"zed"}, true, false)
+	first, err := c.Plan("machine", []string{"zed"}, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := c.Plan("deployment", []string{"zsh"}, true, false)
+	second, err := c.Plan("machine", []string{"zsh"}, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +189,8 @@ func TestCompetingPlans(t *testing.T) {
 	if err := second.Write(); err == nil {
 		t.Fatal("overwrote a newer edit")
 	}
-	if got := read(t, "alpha.toml"); got != `components = ["gh", "zed"]` {
+	if got := read(t, "alpha.toml"); got != `profiles = ["tools"]
+components = ["gh", "zed"]` {
 		t.Fatal(got)
 	}
 }
@@ -199,9 +198,10 @@ func TestCompetingPlans(t *testing.T) {
 func TestInvalidCatalog(t *testing.T) {
 	fixture(t)
 	for _, text := range []string{
-		example + "TARGET = \"nixos\"\n", example + "Deployment = \"alpha.toml\"\n",
+		example + "TARGET = \"nixos\"\n", example + "Assignment = \"alpha.toml\"\n",
 		strings.Replace(example, "beta.toml", "alpha.toml", 1),
-		strings.Replace(example, "beta.toml", "common.toml", 1),
+		strings.Replace(example, "beta.toml", "catalog.toml", 1),
+		strings.Replace(example, "alpha.toml", "", 1),
 		strings.Replace(example, "alpha.toml", "profiles/tools.toml", 1),
 		strings.Replace(example, "alpha.toml", "../outside.toml", 1),
 		strings.Replace(example, "macos", "other", 1),
@@ -225,7 +225,49 @@ func TestRefuseAliasedInputs(t *testing.T) {
 			t.Skip(err)
 		}
 		if _, err := Open("catalog.toml", "alpha"); err == nil {
-			t.Fatal("accepted aliased deployments")
+			t.Fatal("accepted aliased assignments")
 		}
+	}
+}
+
+func TestLegacyCatalog(t *testing.T) {
+	fixture(t)
+	for _, fields := range []string{
+		"instance = \"common.toml\"\ndeployment = \"alpha.toml\"",
+		"deployment = \"alpha.toml\"",
+		"assignment = \"alpha.toml\"\ninstance = \"common.toml\"",
+	} {
+		put(t, "catalog.toml", strings.Replace(example, `assignment = "alpha.toml"`, fields, 1))
+		_, err := Open("catalog.toml", "alpha")
+		if err == nil || !strings.Contains(err.Error(), "combine") || !strings.Contains(err.Error(), "assignment") {
+			t.Fatalf("expected migration guidance for %q, got %v", fields, err)
+		}
+	}
+}
+
+func TestMultipleProfilesAndDependency(t *testing.T) {
+	fixture(t)
+	put(t, "profiles/work.toml", `components = ["codex"]`)
+	put(t, "laptop.toml", `profiles = ["work", "tools", "work"]
+components = ["nodenv"]`)
+	c := load(t, "laptop")
+	if !slices.Equal(c.Scopes(), []string{"machine", "profile:tools", "profile:work"}) {
+		t.Fatal(c.Scopes())
+	}
+	p, err := c.Plan("machine", []string{"nodenv"}, false, false)
+	if err != nil || !p.Changed() || !strings.Contains(p.String(), "keep nodenv (required by codex)") {
+		t.Fatalf("expected dependency retention: %v, %v", p, err)
+	}
+}
+
+func TestMachineOnly(t *testing.T) {
+	fixture(t)
+	put(t, "alpha.toml", "components = []\n")
+	c := load(t, "alpha")
+	if !slices.Equal(c.Scopes(), []string{"machine"}) || c.Consumers("profile:tools", false) != 0 {
+		t.Fatalf("unexpected scopes: %v", c.Scopes())
+	}
+	if _, err := c.Plan("profile:tools", []string{"gh"}, true, false); err == nil {
+		t.Fatal("accepted a profile that this machine does not use")
 	}
 }
