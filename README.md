@@ -53,6 +53,42 @@ a network** — a DNS node, a reverse proxy, a monitoring stack. It does not
 configure an unmanaged device: it will not log into a router, a switch or an
 access point to change a setting.
 
+## Preview a component profile
+
+Use `ctdev profile resolve` to see which components a set of local TOML files
+requests for a target. It reads the files and the component registry without
+installing software, inspecting the target machine or changing your update
+settings.
+
+This example shares GitHub CLI across platforms and adds Zed on macOS.
+Save it as `profiles/development.toml`.
+
+```toml
+components = ["gh"]
+
+[macos]
+components = ["zed"]
+```
+
+An assignment called `workstation.toml` can select that profile and add
+Zsh for this machine.
+
+```toml
+profiles = ["development"]
+components = ["zsh"]
+```
+
+```sh
+ctdev profile resolve --target nixos --profiles-dir profiles workstation.toml
+ctdev profile resolve --target macos --profiles-dir profiles --json workstation.toml
+```
+
+Pass multiple assignment files to combine their requirements. The result
+lists each component once, with its direct sources and any components that
+depend on it. Both file types support `[nixos]` and `[macos]` additions.
+Only assignments can reference profiles. Resolution fails if a required
+component or dependency lacks support for the selected target.
+
 ## What it does to a device
 
 ctdev runs as you and escalates with `sudo` only for the steps that need it: a
