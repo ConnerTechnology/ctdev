@@ -52,10 +52,10 @@ a network** — a DNS node, a reverse proxy, a monitoring stack. It does not
 configure an unmanaged device: it will not log into a router, a switch or an
 access point to change a setting.
 
-## Preview a component profile
+## Preview and render component profiles
 
-This command is available on `main`. To try it from a source checkout,
-run `go -C ctdev run . profile resolve --help` at the repository root.
+These commands are available on `main`. From a source checkout, run
+`go -C ctdev run . profile --help` at the repository root.
 
 Use `ctdev profile resolve` to see which components a set of local TOML files
 requests for a target. It reads the files and the component registry without
@@ -90,6 +90,17 @@ lists each component once, with its direct sources and any components that
 depend on it. Both file types support `[nixos]` and `[macos]` additions.
 Only assignments can reference profiles. Resolution fails if a required
 component or dependency lacks support for the selected target.
+
+For NixOS, render the same assignments as a module for a specific login.
+
+```sh
+ctdev profile render --target nixos --user example --profiles-dir profiles workstation.toml
+```
+
+This prints a complete module to stdout with GitHub CLI and Zsh for the
+example above. The login is always explicit, so you can render for another
+machine. Edit the TOML and render again to make changes. Rendering leaves
+files and the running system untouched. If validation fails, stdout stays empty.
 
 ## What it does to a device
 

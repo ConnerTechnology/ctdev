@@ -120,3 +120,33 @@ func TestApplyDryRun(t *testing.T) {
 		t.Errorf("dry-run created a directory, stat error = %v", err)
 	}
 }
+
+func TestRenderProfileQuotesKeyword(t *testing.T) {
+	got, err := RenderProfile([]string{"zsh"}, testDecl, "if")
+	if err != nil || !strings.Contains(got, `users.users."if".shell`) {
+		t.Fatalf("RenderProfile with Nix keyword login = %q, %v", got, err)
+	}
+}
+
+func TestApplyPreservesProfileModule(t *testing.T) {
+	cfg := Config{Flake: t.TempDir(), Host: "example-host", Module: "profile.nix"}
+	path := filepath.Join(cfg.Flake, cfg.Module)
+	before, err := RenderProfile([]string{"gh"}, testDecl, "example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(before), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, dryRun := range []bool{false, true} {
+		for _, add := range []bool{false, true} {
+			change, err := Apply(sysutil.Opts{DryRun: dryRun}, cfg, "gh", add, testDecl, "example")
+			if err == nil || !strings.Contains(err.Error(), "profile render") || change.Changed {
+				t.Fatalf("Apply dryRun=%t add=%t: %+v, %v", dryRun, add, change, err)
+			}
+		}
+	}
+	if after, err := os.ReadFile(path); err != nil || string(after) != before {
+		t.Fatalf("profile changed: %q, %v", after, err)
+	}
+}
